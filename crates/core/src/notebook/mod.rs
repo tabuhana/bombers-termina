@@ -1,9 +1,11 @@
+mod export;
 mod notes;
 mod page;
 mod people;
 mod search;
 mod tags;
 
+pub use export::NoteFile;
 pub use page::{Page, Section};
 
 use serde::Serialize;

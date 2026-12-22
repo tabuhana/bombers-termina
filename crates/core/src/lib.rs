@@ -9,4 +9,4 @@ pub mod store;
 
 pub use error::{Error, Result};
 pub use model::{Id, NewNote, Note, Person, Tag};
-pub use notebook::{Notebook, Page, Section};
+pub use notebook::{NoteFile, Notebook, Page, Section};

@@ -24,6 +24,7 @@ crates/core/          the library. Never prints, reads keys or touches the netwo
     notes.rs          add a note; notes about a person or with a tag
     page.rs           a person's page: a section per tag, then Other
     search.rs         words, people and tags, forgiving typos
+    export.rs         every note as a Markdown file (name + text)
 crates/cli/           the `bombers` program over core
   src/args.rs         the commands (clap)
   src/run.rs          what each command does
@@ -31,6 +32,9 @@ crates/cli/           the `bombers` program over core
 ```
 
 ## How the data sits
+
+The database is the only copy (his call, 2026-12-21). `bombers export` writes
+readable Markdown files on demand, into an empty folder only.
 
 One sorted key-value store. A save writes the entry and its index keys in one
 batch, so they never disagree. Every question is a prefix scan.
@@ -56,6 +60,7 @@ bombers person Sam          bombers people
 bombers tag "gift ideas"    bombers tags
 bombers rename-tag gifts "gift ideas"
 bombers search lavendr
+bombers export <empty folder>
 ```
 
 The notebook lives at `<data folder>/termina/notebook.redb`, or in the folder

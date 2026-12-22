@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
@@ -35,4 +37,6 @@ pub enum Command {
     RenameTag { from: String, to: String },
     /// Find notes by words, people and tags
     Search { words: Vec<String> },
+    /// Write every note into an empty folder as a Markdown file
+    Export { folder: PathBuf },
 }

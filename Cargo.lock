@@ -587,6 +587,7 @@ dependencies = [
  "anyhow",
  "clap",
  "dirs",
+ "tempfile",
  "termina-core",
 ]
 

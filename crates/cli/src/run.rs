@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use termina_core::store::Store;
@@ -87,7 +88,29 @@ pub fn run<S: Store>(
             }
             show::notes(notebook, out, &found)?;
         }
+        Command::Export { folder } => export(notebook, out, &folder)?,
     }
+    Ok(())
+}
+
+fn export<S: Store>(notebook: &Notebook<S>, out: &mut impl Write, folder: &Path) -> Result<()> {
+    if folder.exists() && folder.read_dir()?.next().is_some() {
+        bail!(
+            "{} already has things in it; export only writes into an empty folder",
+            folder.display()
+        );
+    }
+    std::fs::create_dir_all(folder)?;
+    let files = notebook.export()?;
+    for file in &files {
+        std::fs::write(folder.join(&file.name), &file.text)?;
+    }
+    writeln!(
+        out,
+        "Exported {} notes to {}",
+        files.len(),
+        folder.display()
+    )?;
     Ok(())
 }
 
@@ -198,6 +221,24 @@ mod tests {
 
         assert_eq!(said[2], "Merged gifts into gift ideas\n");
         assert_eq!(said[3], "gift ideas\n");
+    }
+
+    #[test]
+    fn exports_into_an_empty_folder_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("notes");
+        let folder = folder.to_str().unwrap();
+
+        let said = session(&[
+            &["add", "Loves lavender candles"],
+            &["add", "Moved in April"],
+            &["export", folder],
+            &["export", folder],
+        ]);
+
+        assert_eq!(said[2], format!("Exported 2 notes to {folder}\n"));
+        assert!(said[3].starts_with("error: "));
+        assert_eq!(std::fs::read_dir(folder).unwrap().count(), 2);
     }
 
     #[test]
