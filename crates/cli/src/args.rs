@@ -28,13 +28,13 @@ pub enum Command {
     /// List everyone
     ListPeople,
     /// Show every note with a tag
-    Tag { name: String },
+    SearchTag { name: String },
     /// List every tag
     ListTags,
     /// Rename a tag, or merge it into one that already has the new name
     RenameTag { from: String, to: String },
     /// Find notes by words, people and tags
-    Search { words: Vec<String> },
+    SearchWord { words: Vec<String> },
     /// Write every note into an empty folder as a Markdown file
     Export { folder: PathBuf },
     /// Show a person's page: bombers Sam

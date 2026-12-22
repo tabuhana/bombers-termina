@@ -57,7 +57,7 @@ pub fn run<S: Store>(
                 writeln!(out, "{}", person.name)?;
             }
         }
-        Command::Tag { name } => {
+        Command::SearchTag { name } => {
             let tag = notebook
                 .find_tag(&name)?
                 .with_context(|| format!("there is no tag called {name}"))?;
@@ -81,7 +81,7 @@ pub fn run<S: Store>(
             };
             writeln!(out, "{done} {} into {}", tag.name, kept.name)?;
         }
-        Command::Search { words } => {
+        Command::SearchWord { words } => {
             let found = notebook.search(&words.join(" "))?;
             if found.is_empty() {
                 writeln!(out, "Nothing found")?;
@@ -218,7 +218,7 @@ mod tests {
                 "-t",
                 "holiday",
             ],
-            &["tag", "holiday"],
+            &["search-tag", "holiday"],
         ]);
 
         assert_eq!(
@@ -272,8 +272,8 @@ mod tests {
     fn search_forgives_a_typo() {
         let said = session(&[
             &["add", "Loves lavender candles"],
-            &["search", "lavendr"],
-            &["search", "piano"],
+            &["search-word", "lavendr"],
+            &["search-word", "piano"],
         ]);
 
         assert_eq!(said[1], "• Loves lavender candles\n");
