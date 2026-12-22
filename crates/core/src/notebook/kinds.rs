@@ -14,7 +14,7 @@ impl<S: Store> Notebook<S> {
         };
         let mut batch = Batch::default();
         stage_kind_record(&mut batch, &kind)?;
-        self.store.write(batch)?;
+        self.commit(batch)?;
         Ok(kind)
     }
 
@@ -41,7 +41,7 @@ impl<S: Store> Notebook<S> {
         batch.delete(keys::kind_name(&kind.name));
         kind.name = new_name;
         stage_kind_record(&mut batch, &kind)?;
-        self.store.write(batch)?;
+        self.commit(batch)?;
         Ok(kind)
     }
 
@@ -55,7 +55,7 @@ impl<S: Store> Notebook<S> {
         }
         batch.delete(keys::kind(kind.id));
         batch.delete(keys::kind_name(&kind.name));
-        self.store.write(batch)?;
+        self.commit(batch)?;
         Ok(kind)
     }
 

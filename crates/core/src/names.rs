@@ -1,12 +1,13 @@
 use crate::Id;
 
 // Words the commands use, so none can be a kind or a shorthand note.
-const RESERVED: [&str; 15] = [
+const RESERVED: [&str; 16] = [
     "create",
     "edit",
     "delete",
     "rename",
     "view",
+    "history",
     "list",
     "search",
     "export",

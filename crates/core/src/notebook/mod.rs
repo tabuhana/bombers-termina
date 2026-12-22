@@ -1,19 +1,22 @@
 mod export;
+mod history;
 mod kinds;
 mod migrate;
 mod notes;
+mod outline;
 mod page;
 mod search;
 mod tags;
 
 pub use export::NoteFile;
+pub use outline::Outline;
 pub use page::{Page, Section};
 
 use ulid::Generator;
 
 use crate::record::{Record, decode_record, decode_value};
 use crate::store::Store;
-use crate::{Error, Id, Result, keys};
+use crate::{Error, Id, Result};
 
 pub struct Notebook<S> {
     store: S,
@@ -64,11 +67,11 @@ impl<S: Store> Notebook<S> {
             .collect()
     }
 
-    fn ids_by_short(&self, short: &str) -> Result<Vec<Id>> {
+    fn ids_by_short(&self, short: &str, index: fn(&str) -> String) -> Result<Vec<Id>> {
         if short.len() < 4 || !short.chars().all(|c| c.is_ascii_alphanumeric()) {
             return Ok(Vec::new());
         }
-        self.ids(&keys::shorts_starting(short))
+        self.ids(&index(short))
     }
 }
 

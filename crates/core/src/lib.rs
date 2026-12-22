@@ -9,6 +9,6 @@ mod record;
 pub mod store;
 
 pub use error::{Error, Result};
-pub use model::{Id, Kind, NewNote, Note, Tag};
+pub use model::{Change, Id, Kind, NewNote, Note, Tag, Version, What};
 pub use names::{handle, is_reserved, short_id};
-pub use notebook::{NoteFile, Notebook, Page, Section};
+pub use notebook::{NoteFile, Notebook, Outline, Page, Section};

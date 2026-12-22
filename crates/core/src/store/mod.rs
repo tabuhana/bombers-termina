@@ -33,6 +33,10 @@ impl Batch {
         self.changes.push(Change::Delete { key });
     }
 
+    pub fn staged(&self) -> &[Change] {
+        &self.changes
+    }
+
     pub fn changes(self) -> Vec<Change> {
         self.changes
     }

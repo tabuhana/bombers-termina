@@ -30,7 +30,7 @@ impl<S: Store> Notebook<S> {
         }
         let mut batch = Batch::default();
         stage_note(&mut batch, Some(&before), &after)?;
-        self.store.write(batch)?;
+        self.commit(batch)?;
         Ok(after)
     }
 
@@ -43,7 +43,7 @@ impl<S: Store> Notebook<S> {
             stage_note(&mut batch, Some(&before), &after)?;
         }
         unstage_note(&mut batch, &note);
-        self.store.write(batch)?;
+        self.commit(batch)?;
         Ok(note)
     }
 
@@ -73,7 +73,7 @@ impl<S: Store> Notebook<S> {
             tags: self.stage_tags(&mut batch, &new.tags)?,
         };
         stage_note(&mut batch, before, &note)?;
-        self.store.write(batch)?;
+        self.commit(batch)?;
         Ok(note)
     }
 
@@ -105,7 +105,7 @@ impl<S: Store> Notebook<S> {
             return Ok(named);
         }
         let mut found = Vec::new();
-        for id in self.ids_by_short(name_or_short_id)? {
+        for id in self.ids_by_short(name_or_short_id, keys::shorts_starting)? {
             found.extend(self.note(id)?);
         }
         Ok(found)

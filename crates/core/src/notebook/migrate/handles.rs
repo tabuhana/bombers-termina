@@ -239,7 +239,7 @@ mod tests {
 
         let notebook = Notebook::open(store).unwrap();
 
-        assert_eq!(entry(&notebook, keys::FORMAT), Some(vec![4]));
+        assert_eq!(entry(&notebook, keys::FORMAT), Some(vec![5]));
         assert_eq!(
             notebook.find_notes("sam-willson").unwrap(),
             vec![sam.clone()]

@@ -313,6 +313,7 @@ mod tests {
                 "edit note",
                 "edit pages",
                 "edit tags",
+                "history note",
                 "list of-kind",
                 "rename kind from",
                 "rename note",

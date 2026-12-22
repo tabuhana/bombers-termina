@@ -172,7 +172,12 @@ pub enum Command {
         #[arg(add = ArgValueCompleter::new(candidates::notes))]
         note: String,
     },
-    /// List every note, or tags, kinds, or the notes of a kind
+    /// What changed lately, or every version of one note
+    History {
+        #[arg(add = ArgValueCompleter::new(candidates::notes))]
+        note: Option<String>,
+    },
+    /// List the whole notebook, or tags, kinds, or the notes of a kind
     List(ListArgs),
     /// Find notes by tag, by words, or within a kind
     #[command(subcommand, disable_help_subcommand = true)]

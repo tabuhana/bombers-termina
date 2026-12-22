@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Id, Kind, Note, Result, Tag};
+use crate::{Error, Id, Kind, Note, Result, Tag, What};
 
 pub trait Record: Serialize + DeserializeOwned {
     const VERSION: u8;
@@ -52,6 +52,28 @@ impl Record for Kind {
 }
 
 impl Record for Tag {
+    const VERSION: u8 = 1;
+}
+
+// A history entry as stored. The record in it keeps its own bytes and version,
+// so it still reads after that record's shape changes.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct SavedChange {
+    pub number: u64,
+    pub id: Id,
+    pub device: Id,
+    pub what: What,
+    pub record: SavedRecord,
+}
+
+#[derive(PartialEq, Serialize, Deserialize)]
+pub(crate) enum SavedRecord {
+    Note(Vec<u8>),
+    Tag(Vec<u8>),
+    Kind(Vec<u8>),
+}
+
+impl Record for SavedChange {
     const VERSION: u8 = 1;
 }
 

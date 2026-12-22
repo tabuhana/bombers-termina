@@ -11,7 +11,7 @@ impl<S: Store> Notebook<S> {
     pub fn add_tag(&mut self, name: &str) -> Result<Tag> {
         let mut batch = Batch::default();
         let tag = self.stage_tag(&mut batch, name)?;
-        self.store.write(batch)?;
+        self.commit(batch)?;
         Ok(tag)
     }
 
@@ -74,7 +74,7 @@ impl<S: Store> Notebook<S> {
         batch.delete(keys::tag_name(&tag.name));
         tag.name = new_name;
         stage_tag_record(&mut batch, &tag)?;
-        self.store.write(batch)?;
+        self.commit(batch)?;
         Ok(tag)
     }
 
@@ -99,7 +99,7 @@ impl<S: Store> Notebook<S> {
         }
         batch.delete(keys::tag(tag.id));
         batch.delete(keys::tag_name(&tag.name));
-        self.store.write(batch)
+        self.commit(batch)
     }
 }
 

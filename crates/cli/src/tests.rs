@@ -35,6 +35,10 @@ impl Session {
 fn masked(text: &str) -> String {
     let mut lines = String::new();
     for line in text.lines() {
+        if let Some(rest) = after_time(line) {
+            lines.push_str(&format!("TIME{rest}\n"));
+            continue;
+        }
         let parts = line
             .strip_prefix("  ")
             .and_then(|rest| rest.split_once(" · "));
@@ -54,6 +58,17 @@ fn is_date(text: &str) -> bool {
             4 | 7 => c == '-',
             _ => c.is_ascii_digit(),
         })
+}
+
+// What follows the date and time a history line starts with.
+fn after_time(line: &str) -> Option<&str> {
+    let (date, clock) = line.get(..16)?.split_once(' ')?;
+    let clock_is_a_time = clock.len() == 5
+        && clock.chars().enumerate().all(|(i, c)| match i {
+            2 => c == ':',
+            _ => c.is_ascii_digit(),
+        });
+    (is_date(date) && clock_is_a_time).then(|| &line[16..])
 }
 
 fn last_word(said: &str) -> String {
@@ -635,18 +650,85 @@ fn a_word_search_and_a_person_search_differ() {
 }
 
 #[test]
-fn list_on_its_own_shows_every_note_newest_first() {
+fn list_on_its_own_prints_the_notebook_as_an_outline() {
     let mut bnb = Session::new();
-    assert_eq!(bnb.say(&["list"]), "No notes yet\n");
-
+    bnb.say(&["create", "kind", "book"]);
+    bnb.say(&["create", "Dune", "-k", "book"]);
     bnb.person("Sam Willson");
-    bnb.say(&["create", "Sam likes tea"]);
+    bnb.person("Karolane");
+    for words in [
+        &["create", "Loves lavender candles"][..],
+        &["create", "mom"],
+        &["create", "search", "-p", "karolane"],
+        &["create", "baby", "-p", "karolane", "-t", "nicknames"],
+        &["create", "Bakes bread", "-p", "sam-willson"],
+        &[
+            "create",
+            "likes coffee",
+            "-p",
+            "sam-willson",
+            "-t",
+            "gift-ideas",
+        ],
+        &["create", "Sam lent me this", "-p", "dune"],
+    ] {
+        let said = bnb.say(words);
+        assert!(said.starts_with("Saved "), "{said}");
+    }
 
     assert_eq!(
         bnb.say(&["list"]),
-        "• Sam likes tea\n  DATE · ID\n\
-         • Sam Willson\n  DATE · ID · (person)\n"
+        "Not on any page\n\
+         • mom\n\
+         • Loves lavender candles\n\
+         \n\
+         Karolane  (person)\n  \
+         nicknames\n  \
+         • baby\n  \
+         Other\n  \
+         • search\n\
+         \n\
+         Sam Willson  (person)\n  \
+         gift-ideas\n  \
+         • likes coffee\n  \
+         Other\n  \
+         • Bakes bread\n\
+         \n\
+         Dune  (book)\n  \
+         Other\n  \
+         • Sam lent me this\n"
     );
+}
+
+#[test]
+fn a_heading_with_nothing_on_its_page_is_one_line() {
+    let mut bnb = Session::new();
+    bnb.person("Zoe");
+    bnb.person("alex");
+
+    assert_eq!(bnb.say(&["list"]), "alex  (person)\n\nZoe  (person)\n");
+}
+
+#[test]
+fn headings_with_one_handle_show_their_ids() {
+    let mut bnb = Session::new();
+    bnb.say(&["create", "kind", "book"]);
+    bnb.say(&["create", "Dune", "-k", "book"]);
+    let first = bnb.person("Sam");
+    let second = bnb.person("Sam");
+
+    let said = bnb.say(&["list"]);
+
+    // Ids made in the same millisecond sort either way.
+    let either = [(&first, &second), (&second, &first)].map(|(one, other)| {
+        format!("Sam  (person)  {one}\n\nSam  (person)  {other}\n\nDune  (book)\n")
+    });
+    assert!(either.contains(&said), "{said}");
+}
+
+#[test]
+fn an_empty_notebook_says_so() {
+    assert_eq!(Session::new().say(&["list"]), "No notes yet\n");
 }
 
 #[test]
@@ -732,4 +814,94 @@ fn search_forgives_a_typo() {
         "• Loves lavender candles\n  DATE · ID\n"
     );
     assert_eq!(bnb.say(&["search", "word", "piano"]), "Nothing found\n");
+}
+
+#[test]
+fn history_lists_the_changes_newest_first() {
+    let mut bnb = Session::new();
+    let sam = bnb.person("Sam Willson");
+    let note = last_word(&bnb.say(&[
+        "create",
+        "Loves lavender candles",
+        "-p",
+        "sam-willson",
+        "-t",
+        "gift ideas",
+    ]));
+    bnb.say(&["edit", &note, "Loves lemon cake"]);
+
+    assert_eq!(
+        bnb.say(&["history"]),
+        format!(
+            "TIME  changed  Loves lemon cake  {note}\n\
+             TIME  made  Loves lavender candles  {note}\n\
+             TIME  made  tag gift-ideas\n\
+             TIME  made  Sam Willson  {sam}\n\
+             TIME  made  kind person\n"
+        )
+    );
+    assert_eq!(
+        bnb.say(&["history", &note]),
+        "TIME  made\n  Loves lavender candles\n  pages: Sam Willson\n  tags: gift-ideas\n\
+         \n\
+         TIME  changed\n  Loves lemon cake\n  pages: Sam Willson\n  tags: gift-ideas\n"
+    );
+}
+
+#[test]
+fn a_version_shows_its_title_text_and_kind() {
+    let mut bnb = Session::new();
+    bnb.say(&[
+        "create",
+        "We left at six.\n\nIt rained.",
+        "--title",
+        "Trip",
+        "-k",
+        "person",
+    ]);
+
+    assert_eq!(
+        bnb.say(&["history", "trip"]),
+        "TIME  made\n  Trip\n  We left at six.\n\n  It rained.\n  kind: person\n"
+    );
+}
+
+#[test]
+fn a_deleted_note_has_its_history_under_its_id() {
+    let mut bnb = Session::new();
+    bnb.person("Sam");
+    let note = last_word(&bnb.say(&[
+        "create",
+        "Loves lavender candles",
+        "-p",
+        "Sam",
+        "-t",
+        "gifts",
+    ]));
+    bnb.say(&["delete", &note]);
+    bnb.say(&["delete", "Sam"]);
+    bnb.say(&["delete", "tag", "gifts"]);
+
+    let version = "  Loves lavender candles\n  pages: (deleted)\n  tags: (deleted)\n";
+    assert_eq!(
+        bnb.say(&["history", &note]),
+        format!("TIME  made\n{version}\nTIME  deleted\n{version}")
+    );
+    assert_eq!(
+        bnb.say(&["history", "loves-lavender-candles"]),
+        "error: nothing called loves-lavender-candles yet\n"
+    );
+}
+
+#[test]
+fn history_stops_at_twenty_changes() {
+    let mut bnb = Session::new();
+    for number in 0..25 {
+        bnb.say(&["create", &format!("note {number}")]);
+    }
+
+    let said = bnb.say(&["history"]);
+
+    assert_eq!(said.lines().count(), 20);
+    assert!(said.starts_with("TIME  made  note 24  "), "{said}");
 }

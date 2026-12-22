@@ -9,8 +9,10 @@ use crate::args::{
     Command, Create, CreateOther, Delete, DeleteOther, Edit, List, ListArgs, Rename, RenameOther,
     Search, Shell,
 };
-use crate::find::{one_kind, one_note, one_tag};
+use crate::find::{one_kind, one_note, one_note_ever, one_tag};
 use crate::show;
+
+const RECENT: usize = 20;
 
 pub fn run<S: Store>(
     command: Command,
@@ -26,6 +28,7 @@ pub fn run<S: Store>(
             let note = one_note(notebook, &note)?;
             show::page(notebook, out, &notebook.page(note.id)?)?;
         }
+        Command::History { note } => history(notebook, out, note.as_deref())?,
         Command::List(args) => list(notebook, out, args)?,
         Command::Search(args) => search(notebook, out, args)?,
         Command::Export { folder } => export(notebook, out, &folder)?,
@@ -176,13 +179,23 @@ fn rename<S: Store>(
     Ok(())
 }
 
+fn history<S: Store>(
+    notebook: &Notebook<S>,
+    out: &mut impl Write,
+    note: Option<&str>,
+) -> Result<()> {
+    match note {
+        Some(typed) => {
+            let id = one_note_ever(notebook, typed)?;
+            show::versions(notebook, out, &notebook.history_of(id)?)
+        }
+        None => show::changes(out, &notebook.recent_changes(RECENT)?),
+    }
+}
+
 fn list<S: Store>(notebook: &Notebook<S>, out: &mut impl Write, list: ListArgs) -> Result<()> {
     let Some(what) = list.what else {
-        let notes = notebook.notes()?;
-        if notes.is_empty() {
-            writeln!(out, "No notes yet")?;
-        }
-        return show::notes(notebook, out, &notes);
+        return show::outline(notebook, out, &notebook.outline()?);
     };
     match what {
         List::Tags => {

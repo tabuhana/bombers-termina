@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +36,52 @@ impl Note {
                 .find(|line| !line.is_empty())
                 .unwrap_or("")
         })
+    }
+}
+
+/// One entry of the history: a record as a change left it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    /// This notebook's running count, from 1.
+    pub number: u64,
+    pub id: Id,
+    /// The notebook that made it.
+    pub device: Id,
+    pub what: What,
+    /// A deleted record's last version.
+    pub version: Version,
+}
+
+impl Change {
+    /// When it happened, which its id holds.
+    pub fn at(&self) -> SystemTime {
+        self.id.datetime()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum What {
+    /// It was already there when the history began.
+    Start,
+    Made,
+    Changed,
+    Deleted,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Version {
+    Note(Note),
+    Tag(Tag),
+    Kind(Kind),
+}
+
+impl Version {
+    pub fn id(&self) -> Id {
+        match self {
+            Version::Note(note) => note.id,
+            Version::Tag(tag) => tag.id,
+            Version::Kind(kind) => kind.id,
+        }
     }
 }
 

@@ -2,7 +2,7 @@ use super::super::Notebook;
 use super::super::kinds::stage_kind_record;
 use super::super::notes::stage_note;
 use super::super::tags::stage_tag_record;
-use super::{FORMAT, format_3_kind_name, format_3_tag_name, keep, merge, moved, same};
+use super::{FORMAT_4, format_3_kind_name, format_3_tag_name, keep, merge, moved, same};
 use crate::names::{handle, short_id};
 use crate::record::decode_record;
 use crate::store::{Batch, Store};
@@ -66,7 +66,7 @@ impl<S: Store> Notebook<S> {
                 changed.push(after);
             }
         }
-        batch.put(keys::FORMAT.to_vec(), vec![FORMAT]);
+        batch.put(keys::FORMAT.to_vec(), vec![FORMAT_4]);
         self.store.write(batch)?;
 
         for note in &changed {
@@ -184,7 +184,7 @@ mod tests {
 
         let notebook = Notebook::open(store).unwrap();
 
-        assert_eq!(entry(&notebook, keys::FORMAT), Some(vec![4]));
+        assert_eq!(entry(&notebook, keys::FORMAT), Some(vec![5]));
         let untitled = format!("untitled-{}", short_id(present.id));
         for (old, name) in [(&gifts, "gift-ideas"), (&present, untitled.as_str())] {
             let found = notebook.find_tag(name).unwrap().unwrap();

@@ -1,4 +1,5 @@
 mod handles;
+mod history;
 mod saved;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,7 +15,8 @@ use crate::record::{OldNote, decode_record, encode_record, encode_value, exact};
 use crate::store::{Batch, Store};
 use crate::{Error, Id, Kind, Note, Result, Tag, keys};
 
-const FORMAT: u8 = 4;
+const FORMAT: u8 = 5;
+const FORMAT_4: u8 = 4;
 const FORMAT_3: u8 = 3;
 const FORMAT_2: u8 = 2;
 
@@ -43,17 +45,25 @@ impl<S: Store> Notebook<S> {
             None => self.upgrade_first_format()?,
             Some(format) if format == [1] => self.upgrade_format_1()?,
             Some(format) if format == [FORMAT_2] => {}
-            Some(format) if format == [FORMAT_3] => return self.upgrade_format_3(),
+            Some(format) if format == [FORMAT_3] => {
+                self.upgrade_format_3()?;
+                return self.upgrade_format_4();
+            }
+            Some(format) if format == [FORMAT_4] => return self.upgrade_format_4(),
             Some(format) if format == [FORMAT] => return Ok(()),
             Some(_) => return Err(Error::NewerNotebook),
         }
         self.upgrade_format_2()?;
-        self.upgrade_format_3()
+        self.upgrade_format_3()?;
+        self.upgrade_format_4()
     }
 
     fn start_fresh(&mut self) -> Result<()> {
         let mut batch = Batch::default();
         self.stage_person_kind(&mut batch)?;
+        let device = self.new_id()?;
+        batch.put(keys::DEVICE.to_vec(), encode_value(&device)?);
+        self.log(&mut batch, device, 0)?;
         batch.put(keys::FORMAT.to_vec(), vec![FORMAT]);
         self.store.write(batch)
     }
@@ -412,7 +422,7 @@ mod tests {
         let kinds = notebook.kinds().unwrap();
         assert_eq!(kinds.len(), 1);
         assert_eq!(kinds[0].name, "person");
-        assert_eq!(notebook.store().get(keys::FORMAT).unwrap(), Some(vec![4]));
+        assert_eq!(notebook.store().get(keys::FORMAT).unwrap(), Some(vec![5]));
     }
 
     #[test]
@@ -548,7 +558,7 @@ mod tests {
     fn refuses_a_newer_notebook() {
         let mut store = MemoryStore::default();
         let mut batch = Batch::default();
-        batch.put(keys::FORMAT.to_vec(), vec![5]);
+        batch.put(keys::FORMAT.to_vec(), vec![6]);
         store.write(batch).unwrap();
 
         assert!(matches!(Notebook::open(store), Err(Error::NewerNotebook)));

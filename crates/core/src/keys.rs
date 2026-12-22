@@ -2,6 +2,8 @@ use crate::Id;
 use crate::names::{handle, short_id};
 
 pub const FORMAT: &[u8] = b"meta/format";
+pub const DEVICE: &[u8] = b"meta/device";
+pub const LAST_CHANGE: &[u8] = b"meta/last-change";
 pub const NOTES: &str = "note/";
 pub const TAGS: &str = "tag/";
 pub const KINDS: &str = "kind/";
@@ -88,4 +90,25 @@ pub fn short(id: Id) -> Vec<u8> {
 
 pub fn shorts_starting(start: &str) -> String {
     format!("short/{}", start.to_lowercase())
+}
+
+// Numbers are padded so that they sort as numbers.
+pub fn change(number: u64) -> Vec<u8> {
+    format!("change/{number:020}").into_bytes()
+}
+
+pub fn change_of(record: Id, number: u64) -> Vec<u8> {
+    format!("{}{number:020}", changes_of(record)).into_bytes()
+}
+
+pub fn changes_of(record: Id) -> String {
+    format!("change-of/{record}/")
+}
+
+pub fn change_short(note: Id) -> Vec<u8> {
+    format!("{}/{note}", change_shorts_starting(&short_id(note))).into_bytes()
+}
+
+pub fn change_shorts_starting(start: &str) -> String {
+    format!("change-short/{}", start.to_lowercase())
 }
