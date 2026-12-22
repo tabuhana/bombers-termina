@@ -270,6 +270,25 @@ mod tests {
     }
 
     #[test]
+    fn tab_after_list_offers_tags_kinds_and_kind_names() {
+        // The real completer opens the notebook on disk.
+        let mut command = for_completion().mut_subcommand("list", |list| {
+            list.mut_arg("of-kind", |arg| {
+                arg.add(ArgValueCompleter::new(|_: &OsStr| {
+                    vec![CompletionCandidate::new("person")]
+                }))
+            })
+        });
+        let words = ["bnb", "list", ""].map(Into::into).to_vec();
+
+        let offered = values(&complete(&mut command, words, 2, None).unwrap());
+
+        for wanted in ["tags", "kinds", "person"] {
+            assert!(offered.contains(&wanted.to_string()), "{offered:?}");
+        }
+    }
+
+    #[test]
     fn every_name_slot_offers_candidates() {
         for_completion().debug_assert();
         let mut found = Vec::new();

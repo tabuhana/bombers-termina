@@ -565,6 +565,21 @@ fn a_word_search_and_a_person_search_differ() {
 }
 
 #[test]
+fn list_on_its_own_shows_every_note_newest_first() {
+    let mut bnb = Session::new();
+    assert_eq!(bnb.say(&["list"]), "No notes yet\n");
+
+    bnb.person("Sam Willson");
+    bnb.say(&["create", "Sam likes tea"]);
+
+    assert_eq!(
+        bnb.say(&["list"]),
+        "• Sam likes tea\n  DATE · ID\n\
+         • Sam Willson\n  DATE · ID · (person)\n"
+    );
+}
+
+#[test]
 fn lists_people_by_name() {
     let mut bnb = Session::new();
     let zoe = bnb.person("Zoe");

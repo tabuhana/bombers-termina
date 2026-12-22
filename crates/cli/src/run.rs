@@ -6,8 +6,8 @@ use termina_core::store::Store;
 use termina_core::{Id, NewNote, Note, Notebook, handle, short_id};
 
 use crate::args::{
-    Command, Create, CreateOther, Delete, DeleteOther, Edit, List, Rename, RenameOther, Search,
-    Shell,
+    Command, Create, CreateOther, Delete, DeleteOther, Edit, List, ListArgs, Rename, RenameOther,
+    Search, Shell,
 };
 use crate::find::{one_kind, one_note, one_tag};
 use crate::show;
@@ -173,8 +173,15 @@ fn rename<S: Store>(
     Ok(())
 }
 
-fn list<S: Store>(notebook: &Notebook<S>, out: &mut impl Write, list: List) -> Result<()> {
-    match list {
+fn list<S: Store>(notebook: &Notebook<S>, out: &mut impl Write, list: ListArgs) -> Result<()> {
+    let Some(what) = list.what else {
+        let notes = notebook.notes()?;
+        if notes.is_empty() {
+            writeln!(out, "No notes yet")?;
+        }
+        return show::notes(notebook, out, &notes);
+    };
+    match what {
         List::Tags => {
             for tag in notebook.tags()? {
                 writeln!(out, "{}", tag.name)?;

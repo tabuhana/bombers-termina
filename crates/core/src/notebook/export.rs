@@ -10,7 +10,7 @@ pub struct NoteFile {
 
 impl<S: Store> Notebook<S> {
     pub fn export(&self) -> Result<Vec<NoteFile>> {
-        let mut notes = self.all_notes()?;
+        let mut notes = self.notes()?;
         notes.reverse();
         notes.iter().map(|note| self.note_file(note)).collect()
     }

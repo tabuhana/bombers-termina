@@ -97,6 +97,7 @@ bnb edit <note> ["new text"] [--title T | --no-title] [-k K | --no-kind] [-p ..]
 bnb delete <note>          bnb delete tag <tag>        bnb delete kind <kind>
 bnb rename <note> <name>   bnb rename tag <from> <to>  bnb rename kind <from> <to>
 bnb view <note>
+bnb list                   every note, newest first
 bnb list tags              bnb list kinds              bnb list <kind>
 bnb search tag <tag>       bnb search word <words>     bnb search <kind> <words>
 bnb export <empty folder>

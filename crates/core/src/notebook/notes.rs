@@ -119,7 +119,8 @@ impl<S: Store> Notebook<S> {
         newest_first(self.load_listed(&keys::notes_tagged(tag), keys::note))
     }
 
-    pub(super) fn all_notes(&self) -> Result<Vec<Note>> {
+    /// Every note, newest first.
+    pub fn notes(&self) -> Result<Vec<Note>> {
         newest_first(self.load_all(keys::NOTES))
     }
 }
@@ -336,6 +337,23 @@ mod tests {
         let second = notebook.add_note(on("second", sam.id)).unwrap();
 
         assert_eq!(notebook.notes_on(sam.id).unwrap(), vec![second, first]);
+    }
+
+    #[test]
+    fn lists_every_note_newest_first() {
+        let mut notebook = empty();
+        assert!(notebook.notes().unwrap().is_empty());
+
+        let person = notebook.find_kind("person").unwrap().unwrap();
+        let sam = notebook
+            .add_note(NewNote {
+                kind: Some(person.id),
+                ..small("Sam")
+            })
+            .unwrap();
+        let loose = notebook.add_note(small("Loose thought")).unwrap();
+
+        assert_eq!(notebook.notes().unwrap(), vec![loose, sam]);
     }
 
     #[test]

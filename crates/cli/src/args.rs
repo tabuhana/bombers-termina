@@ -155,9 +155,8 @@ pub enum Command {
         #[arg(add = ArgValueCompleter::new(candidates::notes))]
         note: String,
     },
-    /// List tags, kinds, or the notes of a kind
-    #[command(subcommand, disable_help_subcommand = true)]
-    List(List),
+    /// List every note, or tags, kinds, or the notes of a kind
+    List(ListArgs),
     /// Find notes by tag, by words, or within a kind
     #[command(subcommand, disable_help_subcommand = true)]
     Search(Search),
@@ -304,6 +303,13 @@ pub enum RenameOther {
         from: String,
         to: String,
     },
+}
+
+#[derive(clap::Args)]
+#[command(disable_help_subcommand = true)]
+pub struct ListArgs {
+    #[command(subcommand)]
+    pub what: Option<List>,
 }
 
 #[derive(Subcommand)]
