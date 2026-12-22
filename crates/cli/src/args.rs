@@ -1,0 +1,38 @@
+use clap::{Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(name = "bombers", about = "Your second brain, in the terminal.")]
+pub struct Args {
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Write a note
+    Add {
+        text: String,
+        #[arg(long)]
+        title: Option<String>,
+        /// Someone the note is about (repeat for more)
+        #[arg(short, long = "person")]
+        people: Vec<String>,
+        /// A tag for the note (repeat for more)
+        #[arg(short, long = "tag")]
+        tags: Vec<String>,
+    },
+    /// Add someone to your notebook
+    AddPerson { name: String },
+    /// Show a person's page
+    Person { name: String },
+    /// List everyone
+    People,
+    /// Show every note with a tag
+    Tag { name: String },
+    /// List every tag
+    Tags,
+    /// Rename a tag, or merge it into one that already has the new name
+    RenameTag { from: String, to: String },
+    /// Find notes by words, people and tags
+    Search { words: Vec<String> },
+}
