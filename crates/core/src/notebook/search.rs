@@ -1,8 +1,10 @@
-use std::collections::HashMap;
+use std::collections::BTreeSet;
 
 use super::Notebook;
+use crate::names::words;
+use crate::record::decode_value;
 use crate::store::Store;
-use crate::{Id, Note, Result};
+use crate::{Error, Id, Note, Result, keys};
 
 impl<S: Store> Notebook<S> {
     pub fn search(&self, query: &str) -> Result<Vec<Note>> {
@@ -10,49 +12,54 @@ impl<S: Store> Notebook<S> {
         if wanted.is_empty() {
             return Ok(Vec::new());
         }
-        let people: HashMap<Id, String> = self
-            .people()?
-            .into_iter()
-            .map(|person| (person.id, person.name))
-            .collect();
-        let tags: HashMap<Id, String> = self
-            .tags()?
-            .into_iter()
-            .map(|tag| (tag.id, tag.name))
-            .collect();
+        let known: Vec<String> = self
+            .store
+            .scan(keys::WORDS.as_bytes())?
+            .iter()
+            .map(|bytes| decode_value(bytes))
+            .collect::<Result<_>>()?;
+        let people = self.people()?;
+        let tags = self.tags()?;
 
-        let mut found = Vec::new();
-        for note in self.all_notes()? {
-            let mut text = format!("{} {}", note.title.as_deref().unwrap_or(""), note.body);
-            for id in note.people.iter().chain(&note.tags) {
-                let name = people.get(id).or_else(|| tags.get(id));
-                text.push(' ');
-                text.push_str(name.map_or("", String::as_str));
+        let mut found: Option<BTreeSet<Id>> = None;
+        for want in &wanted {
+            let mut hits = BTreeSet::new();
+            for word in known.iter().filter(|word| close(want, word)) {
+                hits.extend(self.ids(&keys::notes_with_word(word))?);
             }
-            let have = words(&text);
-            if wanted.iter().all(|w| have.iter().any(|h| close(w, h))) {
-                found.push(note);
+            for person in people.iter().filter(|p| named(want, &p.name)) {
+                hits.extend(self.ids(&keys::notes_about(person.id))?);
             }
+            for tag in tags.iter().filter(|t| named(want, &t.name)) {
+                hits.extend(self.ids(&keys::notes_tagged(tag.id))?);
+            }
+            found = Some(match found {
+                Some(found) => found.intersection(&hits).copied().collect(),
+                None => hits,
+            });
         }
-        Ok(found)
+
+        found
+            .unwrap_or_default()
+            .into_iter()
+            .rev()
+            .map(|id| self.note(id)?.ok_or(Error::BrokenIndex))
+            .collect()
     }
 }
 
-fn words(text: &str) -> Vec<String> {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_lowercase)
-        .collect()
+fn named(want: &str, name: &str) -> bool {
+    words(name).iter().any(|word| close(want, word))
 }
 
-fn close(wanted: &str, word: &str) -> bool {
-    let typos = match wanted.chars().count() {
+fn close(want: &str, word: &str) -> bool {
+    let typos = match want.chars().count() {
         0..=3 => 0,
         4..=7 => 1,
         _ => 2,
     };
-    let start: String = word.chars().take(wanted.chars().count()).collect();
-    distance(wanted, word) <= typos || distance(wanted, &start) <= typos
+    let start: String = word.chars().take(want.chars().count()).collect();
+    distance(want, word) <= typos || distance(want, &start) <= typos
 }
 
 fn distance(a: &str, b: &str) -> usize {
@@ -108,7 +115,7 @@ mod tests {
                 ..NewNote::default()
             })
             .unwrap();
-        notebook
+        let bread = notebook
             .add_note(NewNote {
                 body: "Bread from the market".into(),
                 ..NewNote::default()
@@ -116,8 +123,25 @@ mod tests {
             .unwrap();
 
         assert_eq!(notebook.search("lavendr").unwrap(), vec![candles.clone()]);
-        assert_eq!(notebook.search("sam gift").unwrap(), vec![candles]);
-        assert_eq!(notebook.search("market").unwrap().len(), 2);
+        assert_eq!(notebook.search("sam gift").unwrap(), vec![candles.clone()]);
+        assert_eq!(notebook.search("market").unwrap(), vec![bread, candles]);
         assert!(notebook.search("piano").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_renamed_person_is_found_by_the_new_name() {
+        let mut notebook = empty();
+        let sam = notebook.add_person("Sam").unwrap();
+        let note = notebook
+            .add_note(NewNote {
+                body: "Moved in April".into(),
+                people: vec![sam.id],
+                ..NewNote::default()
+            })
+            .unwrap();
+
+        notebook.rename_person(sam.id, "Samantha").unwrap();
+
+        assert_eq!(notebook.search("samantha").unwrap(), vec![note]);
     }
 }

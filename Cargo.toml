@@ -12,6 +12,7 @@ termina-core = { path = "crates/core" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 dirs = "6"
+jiff = "0.2"
 postcard = { version = "1", features = ["alloc"] }
 redb = "3"
 serde = { version = "1", features = ["derive"] }
