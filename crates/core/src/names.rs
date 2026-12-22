@@ -1,5 +1,28 @@
 use crate::Id;
 
+// Words the commands use, so none can be a kind or a shorthand note.
+const RESERVED: [&str; 15] = [
+    "create",
+    "edit",
+    "delete",
+    "rename",
+    "view",
+    "list",
+    "search",
+    "export",
+    "completion",
+    "help",
+    "tag",
+    "tags",
+    "kind",
+    "kinds",
+    "word",
+];
+
+pub fn is_reserved(name: &str) -> bool {
+    RESERVED.contains(&handle(name).as_str())
+}
+
 pub fn clean(name: &str) -> Option<String> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     (!name.is_empty()).then_some(name)

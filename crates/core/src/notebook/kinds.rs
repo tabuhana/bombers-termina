@@ -1,12 +1,9 @@
 use super::Notebook;
 use super::notes::stage_note;
-use crate::names::{clean, fold, handle};
+use crate::names::{clean, fold, handle, is_reserved};
 use crate::record::{decode_value, encode_record, encode_value};
 use crate::store::{Batch, Store};
 use crate::{Error, Id, Kind, Note, Result, keys};
-
-// Words the commands read as something else, so no kind may take them.
-const RESERVED: [&str; 5] = ["tag", "tags", "kind", "kinds", "word"];
 
 impl<S: Store> Notebook<S> {
     pub fn add_kind(&mut self, name: &str) -> Result<Kind> {
@@ -74,7 +71,7 @@ impl<S: Store> Notebook<S> {
         if name.is_empty() {
             return Err(Error::NoKindName);
         }
-        if RESERVED.contains(&name.as_str()) {
+        if is_reserved(&name) {
             return Err(Error::ReservedName(typed));
         }
         if let Some(other) = self.find_kind(&name)?
@@ -140,7 +137,9 @@ mod tests {
 
         assert!(matches!(notebook.add_kind("  "), Err(Error::EmptyName)));
         assert!(matches!(notebook.add_kind("🎁"), Err(Error::NoKindName)));
-        for name in ["tag", "Tags", "KIND", "kinds", " word ", "-Tags!"] {
+        for name in [
+            "tag", "TAGS", "KIND", "kinds", " word ", "-Tags!", "View", "help",
+        ] {
             assert!(matches!(
                 notebook.add_kind(name),
                 Err(Error::ReservedName(_))

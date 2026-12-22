@@ -3,7 +3,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use termina_core::store::Store;
-use termina_core::{Id, NewNote, Note, Notebook, handle, short_id};
+use termina_core::{NewNote, Note, Notebook, handle, short_id};
 
 use crate::args::{
     Command, Create, CreateOther, Delete, DeleteOther, Edit, List, ListArgs, Rename, RenameOther,
@@ -62,7 +62,9 @@ fn create<S: Store>(
         pages,
         tags: new.tags,
     })?;
-    saved(out, note.id, &fresh)
+    // The name shows at once when a mistyped command became a note.
+    writeln!(out, "Saved \"{}\"  {}", note.name(), short_id(note.id))?;
+    say_new_tags(out, &fresh)
 }
 
 fn edit<S: Store>(notebook: &mut Notebook<S>, out: &mut impl Write, edit: Edit) -> Result<()> {
@@ -114,7 +116,8 @@ fn edit<S: Store>(notebook: &mut Notebook<S>, out: &mut impl Write, edit: Edit) 
             tags,
         },
     )?;
-    saved(out, note.id, &fresh)
+    writeln!(out, "Saved {}", short_id(note.id))?;
+    say_new_tags(out, &fresh)
 }
 
 fn delete<S: Store>(
@@ -241,8 +244,7 @@ fn new_tags<S: Store>(notebook: &Notebook<S>, names: &[String]) -> Result<Vec<St
     Ok(fresh)
 }
 
-fn saved(out: &mut impl Write, id: Id, fresh: &[String]) -> Result<()> {
-    writeln!(out, "Saved {}", short_id(id))?;
+fn say_new_tags(out: &mut impl Write, fresh: &[String]) -> Result<()> {
     for name in fresh {
         writeln!(out, "New tag: {name}")?;
     }

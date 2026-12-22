@@ -1,10 +1,11 @@
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use clap_complete::engine::ArgValueCompleter;
-use termina_core::{Error, handle};
+use termina_core::{Error, handle, is_reserved};
 
 use crate::candidates;
 
@@ -31,11 +32,10 @@ impl Args {
             return Ok(command);
         }
         let note = self.note.context("a note needs its text")?;
-        // No command has a space, so only spaced text is sure to be a note.
         if let Some(word) = &note.text
-            && !word.contains(char::is_whitespace)
+            && is_reserved(word)
         {
-            bail!(one_word(word));
+            bail!("{word} is a word bnb uses; to make a note of it: bnb create \"{word}\"");
         }
         Ok(Command::Create(Create { other: None, note }))
     }
@@ -106,26 +106,26 @@ where
     Ok(Args::from_arg_matches(&matches)?)
 }
 
-// Left to clap, a mistyped command is reported as a clash with the hidden note text.
+// Left to clap, these are reported as a clash with the hidden note text.
 fn mistyped(words: &[OsString]) -> Option<String> {
-    let (first, rest) = words.get(1..)?.split_first()?;
-    let first = first.to_str()?;
-    if first.starts_with('-') || first.contains(char::is_whitespace) {
-        return None;
-    }
+    let words: Vec<_> = words
+        .get(1..)?
+        .iter()
+        .map(|word| word.to_string_lossy())
+        .collect();
+    let first = words.first()?;
     let mut commands = command();
     // `help` is only there once built.
     commands.build();
-    if commands.find_subcommand(first).is_some() {
+    if commands.find_subcommand(&**first).is_some() {
         return None;
     }
-    let name: Vec<_> = rest
-        .iter()
-        .map(|word| word.to_string_lossy())
-        .take_while(|word| !word.starts_with('-'))
-        .collect();
-    if first == "kind" && !name.is_empty() {
-        let name = handle(&name.join(" "));
+    let loose = loose_words(&words);
+    if loose.len() < 2 {
+        return None;
+    }
+    if first == "kind" {
+        let name = handle(&loose[1..].join(" "));
         let then = if name.is_empty() {
             Error::NoKindName.to_string()
         } else {
@@ -133,11 +133,28 @@ fn mistyped(words: &[OsString]) -> Option<String> {
         };
         return Some(format!("no command called kind; {then}"));
     }
-    Some(one_word(first))
+    let text = loose.join(" ");
+    Some(format!("put a note with spaces in quotes: bnb \"{text}\""))
 }
 
-fn one_word(word: &str) -> String {
-    format!("no command called {word}; to save a one-word note: bnb create \"{word}\"")
+// The words that are neither a flag nor a flag's value.
+fn loose_words<'a>(words: &'a [Cow<'_, str>]) -> Vec<&'a str> {
+    let mut loose = Vec::new();
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
+        if !word.starts_with('-') {
+            loose.push(&**word);
+            continue;
+        }
+        let takes_next = match word.strip_prefix("--") {
+            Some(long) => !long.is_empty() && !long.contains('='),
+            None => word.len() == 2,
+        };
+        if takes_next {
+            words.next();
+        }
+    }
+    loose
 }
 
 #[derive(Subcommand)]

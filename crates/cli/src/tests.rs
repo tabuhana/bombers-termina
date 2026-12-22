@@ -1,6 +1,6 @@
 use clap::error::ErrorKind;
-use termina_core::Notebook;
 use termina_core::store::MemoryStore;
+use termina_core::{Notebook, is_reserved};
 
 use crate::args::{Args, command, parse};
 use crate::run::run;
@@ -77,18 +77,86 @@ fn help_has_no_tagline() {
 }
 
 #[test]
-fn one_word_without_create_is_not_a_note() {
+fn one_word_is_short_for_create() {
+    let mut bnb = Session::new();
+    bnb.person("Karolane");
+
+    let said = bnb.say(&["baby", "-p", "karolane", "-t", "nicknames"]);
+    let id = last_word(&said);
+    assert_eq!(said, format!("Saved \"baby\"  {id}\nNew tag: nicknames\n"));
+    assert_eq!(
+        bnb.say(&["view", "karolane"]),
+        "Karolane\n(person)\n\nnicknames\n\
+         • baby\n  DATE · ID · Karolane · [nicknames]\n"
+    );
+}
+
+#[test]
+fn a_command_word_runs_the_command_unless_created() {
     let mut bnb = Session::new();
 
-    let hint = "error: no command called serach; to save a one-word note: bnb create \"serach\"\n";
-    assert_eq!(bnb.say(&["serach"]), hint);
-    assert_eq!(bnb.say(&["serach", "tea"]), hint);
-    assert_eq!(bnb.say(&["search", "word", "serach"]), "Nothing found\n");
-    assert!(bnb.say(&["create", "Dune"]).starts_with("Saved "));
-    assert_eq!(
-        bnb.say(&["search", "word", "dune"]),
-        "• Dune\n  DATE · ID\n"
-    );
+    assert_eq!(bnb.say(&["search", "word", "x"]), "Nothing found\n");
+
+    for word in ["search", "tags"] {
+        let said = bnb.say(&["create", word]);
+        let id = last_word(&said);
+        assert_eq!(said, format!("Saved \"{word}\"  {id}\n"));
+        assert_eq!(bnb.say(&["view", word]), format!("{word}\n"));
+    }
+}
+
+#[test]
+fn the_shorthand_refuses_a_reserved_word() {
+    let mut bnb = Session::new();
+    bnb.person("Sam");
+
+    for (words, word) in [
+        (&["tags", "-p", "sam"][..], "tags"),
+        (&["Kinds"], "Kinds"),
+        (&["kind"], "kind"),
+        (&["word"], "word"),
+        (&["-p", "sam", "search"], "search"),
+    ] {
+        assert_eq!(
+            bnb.say(words),
+            format!(
+                "error: {word} is a word bnb uses; \
+                 to make a note of it: bnb create \"{word}\"\n"
+            )
+        );
+    }
+    assert_eq!(bnb.say(&["view", "Sam"]), "Sam\n(person)\n");
+}
+
+fn assert_reserved(commands: &clap::Command) {
+    for sub in commands.get_subcommands() {
+        assert!(is_reserved(sub.get_name()), "{}", sub.get_name());
+        assert_reserved(sub);
+    }
+}
+
+#[test]
+fn every_command_word_is_reserved() {
+    let mut commands = command();
+    commands.build();
+
+    assert_reserved(&commands);
+}
+
+#[test]
+fn loose_words_are_asked_to_be_quoted() {
+    let mut bnb = Session::new();
+    let hint = "error: put a note with spaces in quotes: bnb \"likes coffee\"\n";
+
+    for words in [
+        &["likes", "coffee"][..],
+        &["likes", "coffee", "-p", "sam"],
+        &["likes", "-t", "gifts", "coffee"],
+        &["-p", "sam", "likes", "coffee"],
+    ] {
+        assert_eq!(bnb.say(words), hint, "{words:?}");
+    }
+    assert_eq!(bnb.say(&["list"]), "No notes yet\n");
 }
 
 #[test]
@@ -103,7 +171,7 @@ fn the_shorthand_never_makes_a_kind() {
         bnb.say(&["kind", "science", "fiction"]),
         "error: no command called kind; to make a kind: bnb create kind \"science-fiction\"\n"
     );
-    assert!(bnb.say(&["kind book"]).starts_with("Saved "));
+    assert!(bnb.say(&["kind book"]).starts_with("Saved \"kind book\"  "));
     assert_eq!(bnb.say(&["list", "kinds"]), "person\n");
     assert!(
         bnb.say(&["Sam Willson", "-k", "person"])
@@ -118,7 +186,7 @@ fn text_with_a_space_is_short_for_create() {
 
     let said = bnb.say(&["likes coffee", "-p", "sam-willson", "-t", "gift-ideas"]);
     assert!(
-        said.starts_with("Saved ") && said.ends_with("\nNew tag: gift-ideas\n"),
+        said.starts_with("Saved \"likes coffee\"  ") && said.ends_with("\nNew tag: gift-ideas\n"),
         "{said}"
     );
     assert_eq!(
@@ -531,10 +599,12 @@ fn an_unknown_kind_says_how_to_make_it() {
 
 #[test]
 fn refuses_a_reserved_kind_name() {
-    assert_eq!(
-        Session::new().say(&["create", "kind", "Tags"]),
-        "error: Tags is a word the commands use, so a kind can't be called that\n"
-    );
+    for name in ["Tags", "view"] {
+        assert_eq!(
+            Session::new().say(&["create", "kind", name]),
+            format!("error: {name} is a word the commands use, so a kind can't be called that\n")
+        );
+    }
 }
 
 #[test]

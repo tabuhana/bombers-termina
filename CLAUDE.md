@@ -86,12 +86,13 @@ format-3/<key>             tags and kinds renamed by the format 4 step, kept for
 ## Commands
 
 Always `bnb <command>`, no hyphens in command words; a bare name opens nothing
-(his rules). The one shorthand: text with a space in it is a note.
+(his rules). The one shorthand: `bnb <text>` makes a note from any text that
+isn't a reserved word.
 
 ```
 bnb create "Sam Willson" -k person
 bnb create "Loves lavender candles" -p sam-willson -t gift-ideas [--title ...]
-bnb "Loves lavender candles" -p sam-willson      (short for create; needs a space; never makes a kind)
+bnb "Loves lavender candles" -p sam-willson      (short for create; never a reserved word; never makes a kind)
 bnb create kind book
 bnb edit <note> ["new text"] [--title T | --no-title] [-k K | --no-kind] [-p ..] [--drop-page ..] [-t ..] [--drop-tag ..]
 bnb delete <note>          bnb delete tag <tag>        bnb delete kind <kind>
@@ -105,8 +106,10 @@ bnb completion <shell>     prints the one line that turns on Tab (set up once)
 bnb -h / --help, bnb -v / --version
 ```
 
-`<note>` is a handle or a short id. A kind can't be called tag, tags, kind,
-kinds or word, since the commands use those words. The notebook lives at
+`<note>` is a handle or a short id. Reserved words (`RESERVED` in names.rs,
+his call: "just like how words are reserved in code") are every command word
+plus tag, tags, kind, kinds and word. The shorthand and kind names refuse them;
+`bnb create "search"` still makes a note called search. The notebook lives at
 `<data folder>/termina/notebook.redb`, or in the folder `BNB_HOME` names.
 
 Tab asks `bnb` itself on every press, so new notes, tags, kinds and commands
