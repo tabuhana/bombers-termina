@@ -1,6 +1,7 @@
 mod handles;
+mod saved;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -8,13 +9,13 @@ use serde::{Deserialize, Serialize};
 use super::Notebook;
 use super::kinds::stage_kind_record;
 use super::notes::stage_note;
-use super::tags::stage_tag_record;
-use crate::names::fold;
-use crate::record::{OldNote, decode_record, exact};
+use crate::names::{fold, handle};
+use crate::record::{OldNote, decode_record, encode_record, encode_value, exact};
 use crate::store::{Batch, Store};
 use crate::{Error, Id, Kind, Note, Result, Tag, keys};
 
-const FORMAT: u8 = 3;
+const FORMAT: u8 = 4;
+const FORMAT_3: u8 = 3;
 const FORMAT_2: u8 = 2;
 
 const OLD_PEOPLE: &str = "person/";
@@ -27,6 +28,14 @@ struct OldPerson {
 
 type Decode<T> = fn(&[u8]) -> Result<T>;
 
+struct Retired {
+    id: Id,
+    into: Id,
+    bytes: Vec<u8>,
+}
+
+type Merged<T> = (Vec<(T, Vec<u8>)>, Vec<Retired>);
+
 impl<S: Store> Notebook<S> {
     pub(super) fn migrate(&mut self) -> Result<()> {
         match self.store.get(keys::FORMAT)? {
@@ -34,10 +43,12 @@ impl<S: Store> Notebook<S> {
             None => self.upgrade_first_format()?,
             Some(format) if format == [1] => self.upgrade_format_1()?,
             Some(format) if format == [FORMAT_2] => {}
+            Some(format) if format == [FORMAT_3] => return self.upgrade_format_3(),
             Some(format) if format == [FORMAT] => return Ok(()),
             Some(_) => return Err(Error::NewerNotebook),
         }
-        self.upgrade_format_2()
+        self.upgrade_format_2()?;
+        self.upgrade_format_3()
     }
 
     fn start_fresh(&mut self) -> Result<()> {
@@ -122,7 +133,8 @@ impl<S: Store> Notebook<S> {
             stage_note(&mut batch, None, note)?;
         }
         for tag in &tags {
-            stage_tag_record(&mut batch, tag)?;
+            batch.put(keys::tag(tag.id), encode_record(tag)?);
+            batch.put(format_3_tag_name(&tag.name), encode_value(&tag.id)?);
         }
         batch.put(keys::FORMAT.to_vec(), vec![FORMAT_2]);
         self.store.write(batch)?;
@@ -179,6 +191,56 @@ fn old_person_name(name: &str, id: Id) -> Vec<u8> {
 
 fn old_person_note(person: Id, note: Id) -> Vec<u8> {
     format!("person-note/{person}/{note}").into_bytes()
+}
+
+// What told tag and kind names apart up to format 3: the handle, or the text
+// of a name that had none.
+fn format_3_key(name: &str) -> String {
+    let handle = handle(name);
+    if handle.is_empty() {
+        fold(name)
+    } else {
+        handle
+    }
+}
+
+fn format_3_tag_name(name: &str) -> Vec<u8> {
+    format!("{}{}", keys::TAGS_BY_NAME, format_3_key(name)).into_bytes()
+}
+
+fn format_3_kind_name(name: &str) -> Vec<u8> {
+    format!("{}{}", keys::KINDS_BY_NAME, format_3_key(name)).into_bytes()
+}
+
+// Entries come in id order, so the first with a name is the oldest: it stays.
+fn merge<T>(entries: Vec<(T, Vec<u8>)>, id_and_key: impl Fn(&T) -> (Id, String)) -> Merged<T> {
+    let mut oldest: BTreeMap<String, Id> = BTreeMap::new();
+    let mut kept = Vec::new();
+    let mut retired = Vec::new();
+    for (entry, bytes) in entries {
+        let (id, key) = id_and_key(&entry);
+        let into = *oldest.entry(key).or_insert(id);
+        if into == id {
+            kept.push((entry, bytes));
+        } else {
+            retired.push(Retired { id, into, bytes });
+        }
+    }
+    (kept, retired)
+}
+
+// A note as it is once merged-away tags and kinds are swapped for the kept ones.
+fn moved(note: &Note, kinds: &[Retired], tags: &[Retired]) -> Note {
+    let to = |retired: &[Retired], id: Id| {
+        retired
+            .iter()
+            .find(|old| old.id == id)
+            .map_or(id, |old| old.into)
+    };
+    let mut after = note.clone();
+    after.kind = note.kind.map(|kind| to(kinds, kind));
+    after.tags = note.tags.iter().map(|&tag| to(tags, tag)).collect();
+    after
 }
 
 fn keep(batch: &mut Batch, archive: &str, key: Vec<u8>, old: &[u8]) {
@@ -350,7 +412,7 @@ mod tests {
         let kinds = notebook.kinds().unwrap();
         assert_eq!(kinds.len(), 1);
         assert_eq!(kinds[0].name, "person");
-        assert_eq!(notebook.store().get(keys::FORMAT).unwrap(), Some(vec![3]));
+        assert_eq!(notebook.store().get(keys::FORMAT).unwrap(), Some(vec![4]));
     }
 
     #[test]
@@ -442,7 +504,11 @@ mod tests {
 
         let notebook = Notebook::open(store).unwrap();
 
-        assert_eq!(notebook.tags().unwrap(), vec![older.clone()]);
+        let renamed = Tag {
+            name: "gift-ideas".into(),
+            ..older.clone()
+        };
+        assert_eq!(notebook.tags().unwrap(), vec![renamed]);
         let tagged = notebook.notes_tagged(older.id).unwrap();
         assert_eq!(tagged.len(), 1);
         assert_eq!(tagged[0].id, note.id);
@@ -482,7 +548,7 @@ mod tests {
     fn refuses_a_newer_notebook() {
         let mut store = MemoryStore::default();
         let mut batch = Batch::default();
-        batch.put(keys::FORMAT.to_vec(), vec![4]);
+        batch.put(keys::FORMAT.to_vec(), vec![5]);
         store.write(batch).unwrap();
 
         assert!(matches!(Notebook::open(store), Err(Error::NewerNotebook)));

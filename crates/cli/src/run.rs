@@ -3,7 +3,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use termina_core::store::Store;
-use termina_core::{Id, NewNote, Note, Notebook, name_key, short_id};
+use termina_core::{Id, NewNote, Note, Notebook, handle, short_id};
 
 use crate::args::{
     Command, Create, CreateOther, Delete, DeleteOther, Edit, List, Rename, RenameOther, Search,
@@ -226,9 +226,9 @@ fn found<S: Store>(notebook: &Notebook<S>, out: &mut impl Write, notes: &[Note])
 fn new_tags<S: Store>(notebook: &Notebook<S>, names: &[String]) -> Result<Vec<String>> {
     let mut fresh: Vec<String> = Vec::new();
     for name in names {
-        let seen = fresh.iter().any(|f| name_key(f) == name_key(name));
-        if !seen && notebook.find_tag(name)?.is_none() {
-            fresh.push(name.clone());
+        let name = handle(name);
+        if !fresh.contains(&name) && notebook.find_tag(&name)?.is_none() {
+            fresh.push(name);
         }
     }
     Ok(fresh)

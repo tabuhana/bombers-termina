@@ -22,6 +22,7 @@ crates/core/          the library. Never prints, reads keys or touches the netwo
   src/notebook/       Notebook: everything you can do, on any Store
     migrate.rs        runs on open; upgrades older notebooks, never deletes
     migrate/handles.rs  the format 2 → 3 step (names indexed by handle)
+    migrate/saved.rs  the format 3 → 4 step (tags and kinds named by handle)
     notes.rs          create, edit, rename, delete; find by handle or short id
     kinds.rs          create, rename, delete kinds; the notes of a kind
     tags.rs           find, autocomplete, rename (merges on a clash), delete
@@ -48,17 +49,18 @@ The note is the one thing he writes. A person is a note with the kind
 line. Any note has a page, and `-p` puts other notes on it. He makes the
 kinds; a new notebook starts with `person`.
 
-Names are shown as written ("Sam Willson", "gift ideas") and typed as a
-**handle**: lowercase, every run of other characters one hyphen
-(`sam-willson`, `gift-ideas`). Indexes key names by handle; a stored name is
-never rewritten. Two notes with one handle are told apart by short id. Tags
-and kinds are unique by handle.
+Names are typed as a **handle**: lowercase, every run of other characters one
+hyphen (`sam-willson`, `gift-ideas`). A note keeps its name as written
+("Sam Willson") and is found by its handle; two notes with one handle are
+told apart by short id. Tags and kinds ARE their handle (his call,
+2026-12-21): saved, shown and exported as `gift-ideas`, unique, and needing at
+least one letter or number.
 
 One sorted key-value store. A save writes the entry and its index keys in one
 batch, so they never disagree. Every question is a prefix scan.
 
 ```
-meta/format                the notebook's format (3)
+meta/format                the notebook's format (4)
 note/<id>  kind/<id>  tag/<id>          version byte, then postcard
 name/<handle>/<id>         → note id       every note by its handle
 kind-name/<handle>         → kind id       one kind per handle
@@ -72,10 +74,9 @@ short/<short id>/<id>      → id            notes by their short id
 first-format/<key>         the bytes from before versions, kept for good
 format-1/<key>             format 1's people and notes, kept for good
 format-2/<key>             records changed by the format 3 step, kept for good
+format-3/<key>             tags and kinds renamed by the format 4 step, kept for good
 ```
 
-- A tag or kind whose name has no letter or number has no handle; it keeps a
-  lowercase-name key and is reached by its exact text.
 - A short id is the last 6 letters of an id, lowercase; 4 or more find a match.
 - Changing a record's shape: raise its `VERSION` in `record.rs` and read the
   old version in `upgrade`. Changing what's stored around records: raise
@@ -90,7 +91,7 @@ Always `bnb <command>`, no hyphens in command words; a bare name opens nothing
 ```
 bnb create "Sam Willson" -k person
 bnb create "Loves lavender candles" -p sam-willson -t gift-ideas [--title ...]
-bnb "Loves lavender candles" -p sam-willson      (short for create; needs a space)
+bnb "Loves lavender candles" -p sam-willson      (short for create; needs a space; never makes a kind)
 bnb create kind book
 bnb edit <note> ["new text"] [--title T | --no-title] [-k K | --no-kind] [-p ..] [--drop-page ..] [-t ..] [--drop-tag ..]
 bnb delete <note>          bnb delete tag <tag>        bnb delete kind <kind>

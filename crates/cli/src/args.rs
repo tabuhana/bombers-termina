@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use clap_complete::engine::ArgValueCompleter;
+use termina_core::{Error, handle};
 
 use crate::candidates;
 
@@ -14,8 +15,7 @@ use crate::candidates;
     args_conflicts_with_subcommands = true,
     subcommand_negates_reqs = true,
     arg_required_else_help = true,
-    after_help = "bnb \"some text\" is short for bnb create \"some text\".\n\
-                  Use \"bnb <command> --help\" for more about a command."
+    after_help = "Use \"bnb <command> --help\" for more about a command."
 )]
 pub struct Args {
     #[command(subcommand)]
@@ -35,7 +35,7 @@ impl Args {
         if let Some(word) = &note.text
             && !word.contains(char::is_whitespace)
         {
-            bail!("no command called {word}; to save a one-word note: bnb create {word}");
+            bail!(one_word(word));
         }
         Ok(Command::Create(Create { other: None, note }))
     }
@@ -55,13 +55,17 @@ pub fn command() -> clap::Command {
         .long("version")
         .action(ArgAction::Version)
         .help("Print version");
-    under_flags(
-        Args::command()
-            .disable_help_flag(true)
-            .disable_version_flag(true)
-            .arg(help)
-            .arg(version),
-    )
+    let mut command = Args::command()
+        .override_usage("bnb <COMMAND>")
+        .disable_help_flag(true)
+        .disable_version_flag(true)
+        .arg(help)
+        .arg(version);
+    // The shorthand works but isn't advertised.
+    for id in ["text", "title", "kind", "pages", "tags"] {
+        command = command.mut_arg(id, |arg| arg.hide(true));
+    }
+    under_flags(command)
 }
 
 /// The commands as Tab completion reads them.
@@ -89,12 +93,51 @@ fn under_flags(command: clap::Command) -> clap::Command {
         .mut_subcommands(under_flags)
 }
 
-pub fn parse<I>(words: I) -> std::result::Result<Args, clap::Error>
+pub fn parse<I>(words: I) -> Result<Args>
 where
     I: IntoIterator,
-    I::Item: Into<OsString> + Clone,
+    I::Item: Into<OsString>,
 {
-    Args::from_arg_matches(&command().try_get_matches_from(words)?)
+    let words: Vec<OsString> = words.into_iter().map(Into::into).collect();
+    if let Some(message) = mistyped(&words) {
+        bail!(message);
+    }
+    let matches = command().try_get_matches_from(words)?;
+    Ok(Args::from_arg_matches(&matches)?)
+}
+
+// Left to clap, a mistyped command is reported as a clash with the hidden note text.
+fn mistyped(words: &[OsString]) -> Option<String> {
+    let (first, rest) = words.get(1..)?.split_first()?;
+    let first = first.to_str()?;
+    if first.starts_with('-') || first.contains(char::is_whitespace) {
+        return None;
+    }
+    let mut commands = command();
+    // `help` is only there once built.
+    commands.build();
+    if commands.find_subcommand(first).is_some() {
+        return None;
+    }
+    let name: Vec<_> = rest
+        .iter()
+        .map(|word| word.to_string_lossy())
+        .take_while(|word| !word.starts_with('-'))
+        .collect();
+    if first == "kind" && !name.is_empty() {
+        let name = handle(&name.join(" "));
+        let then = if name.is_empty() {
+            Error::NoKindName.to_string()
+        } else {
+            format!("to make a kind: bnb create kind \"{name}\"")
+        };
+        return Some(format!("no command called kind; {then}"));
+    }
+    Some(one_word(first))
+}
+
+fn one_word(word: &str) -> String {
+    format!("no command called {word}; to save a one-word note: bnb create \"{word}\"")
 }
 
 #[derive(Subcommand)]

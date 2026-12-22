@@ -91,8 +91,7 @@ fn kind_candidates<S: Store>(
 
 fn handles(names: impl Iterator<Item = String>, start: &str) -> Vec<CompletionCandidate> {
     names
-        .map(|name| handle(&name))
-        .filter(|handle| !handle.is_empty() && handle.starts_with(start))
+        .filter(|name| name.starts_with(start))
         .map(CompletionCandidate::new)
         .collect()
 }
@@ -207,7 +206,6 @@ mod tests {
         let mut notebook = empty();
         notebook.add_tag("work").unwrap();
         notebook.add_tag("Gift ideas").unwrap();
-        notebook.add_tag("🎁").unwrap();
         notebook.add_kind("My Books").unwrap();
 
         assert_eq!(
@@ -260,6 +258,15 @@ mod tests {
         let offered = complete(&mut command, words, 3, None).unwrap();
 
         assert_eq!(values(&offered), ["sam-willson"]);
+    }
+
+    #[test]
+    fn tab_completes_a_flag_after_the_shorthand() {
+        let words = ["bnb", "likes coffee", "--pa"].map(Into::into).to_vec();
+
+        let offered = complete(&mut for_completion(), words, 2, None).unwrap();
+
+        assert_eq!(values(&offered), ["--page"]);
     }
 
     #[test]

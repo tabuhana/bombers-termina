@@ -20,6 +20,10 @@ pub enum Error {
     NewerNotebook,
     #[error("a name can't be empty")]
     EmptyName,
+    #[error("a tag needs at least one letter or number")]
+    NoTagName,
+    #[error("a kind needs at least one letter or number")]
+    NoKindName,
     #[error("a note can't be empty")]
     EmptyNote,
     #[error("there is no note with the id {0}")]

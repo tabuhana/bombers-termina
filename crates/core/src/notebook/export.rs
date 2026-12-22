@@ -118,7 +118,7 @@ mod tests {
         assert_eq!(
             files[1].text,
             format!(
-                "---\nid: {}\npages: [\"Sam\"]\ntags: [\"gift ideas\"]\n---\n\n\
+                "---\nid: {}\npages: [\"Sam\"]\ntags: [\"gift-ideas\"]\n---\n\n\
                  Loves lavender candles, the ones from the market\n",
                 candles.id
             )

@@ -25,17 +25,6 @@ pub fn handle(name: &str) -> String {
         .join("-")
 }
 
-/// What tells two tag or kind names apart: the handle. Names with none, like
-/// "🎁", have no id to be typed by either, so they stay apart by their text.
-pub fn name_key(name: &str) -> String {
-    let handle = handle(name);
-    if handle.is_empty() {
-        fold(name)
-    } else {
-        handle
-    }
-}
-
 pub fn words(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
@@ -78,12 +67,6 @@ mod tests {
         assert_eq!(handle("!!!"), "");
         assert_eq!(handle(" 🎁 - 🎄 "), "");
         assert_eq!(handle(""), "");
-    }
-
-    #[test]
-    fn names_without_a_handle_stay_apart() {
-        assert_eq!(name_key("Gift Ideas"), name_key("gift-ideas"));
-        assert_ne!(name_key("🎁"), name_key("🎄"));
     }
 
     #[test]

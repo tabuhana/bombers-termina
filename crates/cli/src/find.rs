@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail};
 use termina_core::store::Store;
-use termina_core::{Kind, Note, Notebook, Tag, handle, short_id};
+use termina_core::{Error, Kind, Note, Notebook, Tag, handle, short_id};
 
 use crate::show::kind_name;
 
@@ -35,8 +35,12 @@ pub fn one_tag<S: Store>(notebook: &Notebook<S>, name: &str) -> Result<Tag> {
 
 pub fn one_kind<S: Store>(notebook: &Notebook<S>, name: &str) -> Result<Kind> {
     notebook.find_kind(name)?.with_context(|| {
-        let name = hinted(name);
-        format!("no kind called {name} yet; make it with: bnb create kind {name}")
+        let handle = handle(name);
+        if handle.is_empty() {
+            format!("no kind called {name}; {}", Error::NoKindName)
+        } else {
+            format!("no kind called {handle} yet; make it with: bnb create kind \"{handle}\"")
+        }
     })
 }
 

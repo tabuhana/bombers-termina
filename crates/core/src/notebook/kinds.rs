@@ -69,9 +69,13 @@ impl<S: Store> Notebook<S> {
     }
 
     fn free_kind_name(&self, name: &str, own: Option<Id>) -> Result<String> {
-        let name = clean(name).ok_or(Error::EmptyName)?;
-        if RESERVED.contains(&handle(&name).as_str()) {
-            return Err(Error::ReservedName(name));
+        let typed = clean(name).ok_or(Error::EmptyName)?;
+        let name = handle(&typed);
+        if name.is_empty() {
+            return Err(Error::NoKindName);
+        }
+        if RESERVED.contains(&name.as_str()) {
+            return Err(Error::ReservedName(typed));
         }
         if let Some(other) = self.find_kind(&name)?
             && Some(other.id) != own
@@ -102,7 +106,7 @@ mod tests {
         let mut notebook = empty();
         let book = notebook.add_kind("  Book ").unwrap();
 
-        assert_eq!(book.name, "Book");
+        assert_eq!(book.name, "book");
         assert_eq!(notebook.kind(book.id).unwrap(), Some(book.clone()));
         assert_eq!(notebook.find_kind("book").unwrap(), Some(book));
         assert_eq!(notebook.find_kind("boo").unwrap(), None);
@@ -113,10 +117,11 @@ mod tests {
         let mut notebook = empty();
         let books = notebook.add_kind("My Books").unwrap();
 
+        assert_eq!(books.name, "my-books");
         assert_eq!(notebook.find_kind("my-books").unwrap(), Some(books));
         assert!(matches!(
-            notebook.add_kind("my-books"),
-            Err(Error::KindExists(name)) if name == "My Books"
+            notebook.add_kind("My books"),
+            Err(Error::KindExists(name)) if name == "my-books"
         ));
     }
 
@@ -126,7 +131,7 @@ mod tests {
         notebook.add_kind("Zoo").unwrap();
         notebook.add_kind("book").unwrap();
 
-        assert_eq!(names(notebook.kinds().unwrap()), ["book", "person", "Zoo"]);
+        assert_eq!(names(notebook.kinds().unwrap()), ["book", "person", "zoo"]);
     }
 
     #[test]
@@ -134,6 +139,7 @@ mod tests {
         let mut notebook = empty();
 
         assert!(matches!(notebook.add_kind("  "), Err(Error::EmptyName)));
+        assert!(matches!(notebook.add_kind("🎁"), Err(Error::NoKindName)));
         for name in ["tag", "Tags", "KIND", "kinds", " word ", "-Tags!"] {
             assert!(matches!(
                 notebook.add_kind(name),
@@ -152,7 +158,11 @@ mod tests {
         let mut notebook = empty();
         let book = notebook.add_kind("book").unwrap();
 
-        assert_eq!(notebook.rename_kind(book.id, "Book").unwrap().name, "Book");
+        assert_eq!(notebook.rename_kind(book.id, "Book").unwrap().name, "book");
+        assert!(matches!(
+            notebook.rename_kind(book.id, "!!!"),
+            Err(Error::NoKindName)
+        ));
         assert!(matches!(
             notebook.rename_kind(book.id, "person"),
             Err(Error::KindExists(_))

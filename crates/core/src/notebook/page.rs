@@ -101,7 +101,7 @@ mod tests {
             shape,
             [
                 "food: Wants a cookbook | Hates coriander",
-                "gift ideas: Wants a cookbook | Loves lavender candles",
+                "gift-ideas: Wants a cookbook | Loves lavender candles",
                 "Other: Moved in April",
             ]
         );

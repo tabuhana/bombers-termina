@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::Notebook;
 use super::notes::stage_note;
-use crate::names::{clean, name_key};
+use crate::names::{clean, handle};
 use crate::record::{decode_value, encode_record, encode_value};
 use crate::store::{Batch, Store};
 use crate::{Error, Id, Result, Tag, keys};
@@ -22,7 +22,7 @@ impl<S: Store> Notebook<S> {
     ) -> Result<BTreeSet<Id>> {
         let mut unique = BTreeMap::new();
         for name in names {
-            unique.entry(name_key(name)).or_insert(name);
+            unique.entry(handle(name)).or_insert(name);
         }
         unique
             .into_values()
@@ -36,7 +36,7 @@ impl<S: Store> Notebook<S> {
         }
         let tag = Tag {
             id: self.new_id()?,
-            name: clean(name).ok_or(Error::EmptyName)?,
+            name: tag_name(name)?,
         };
         stage_tag_record(batch, &tag)?;
         Ok(tag)
@@ -63,7 +63,7 @@ impl<S: Store> Notebook<S> {
 
     pub fn rename_tag(&mut self, id: Id, new_name: &str) -> Result<Tag> {
         let mut tag = self.tag(id)?.ok_or(Error::UnknownTag(id))?;
-        let new_name = clean(new_name).ok_or(Error::EmptyName)?;
+        let new_name = tag_name(new_name)?;
         if let Some(other) = self.find_tag(&new_name)?
             && other.id != tag.id
         {
@@ -103,6 +103,14 @@ impl<S: Store> Notebook<S> {
     }
 }
 
+fn tag_name(typed: &str) -> Result<String> {
+    let name = handle(&clean(typed).ok_or(Error::EmptyName)?);
+    if name.is_empty() {
+        return Err(Error::NoTagName);
+    }
+    Ok(name)
+}
+
 pub(super) fn stage_tag_record(batch: &mut Batch, tag: &Tag) -> Result<()> {
     batch.put(keys::tag(tag.id), encode_record(tag)?);
     batch.put(keys::tag_name(&tag.name), encode_value(&tag.id)?);
@@ -111,8 +119,8 @@ pub(super) fn stage_tag_record(batch: &mut Batch, tag: &Tag) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use crate::NewNote;
     use crate::notebook::empty;
+    use crate::{Error, NewNote};
 
     #[test]
     fn the_same_tag_whatever_the_case() {
@@ -125,19 +133,19 @@ mod tests {
     }
 
     #[test]
-    fn one_tag_per_handle_keeping_the_first_spelling() {
+    fn a_tag_is_named_by_its_handle() {
         let mut notebook = empty();
         let note = notebook
             .add_note(NewNote {
                 body: "Loves lavender candles".into(),
-                tags: vec!["gift ideas".into(), "Gift-Ideas".into()],
+                tags: vec!["Gift Ideas".into(), "gift-ideas".into()],
                 ..NewNote::default()
             })
             .unwrap();
 
         let tags = notebook.tags().unwrap();
         assert_eq!(tags.len(), 1);
-        assert_eq!(tags[0].name, "gift ideas");
+        assert_eq!(tags[0].name, "gift-ideas");
         assert_eq!(
             notebook.find_tag("gift-ideas").unwrap(),
             Some(tags[0].clone())
@@ -146,14 +154,39 @@ mod tests {
     }
 
     #[test]
-    fn tags_with_no_handle_stay_apart() {
+    fn refuses_a_tag_with_no_letter_or_number() {
         let mut notebook = empty();
-        let present = notebook.add_tag("🎁").unwrap();
-        let tree = notebook.add_tag("🎄").unwrap();
+        let work = notebook.add_tag("work").unwrap();
 
-        assert_ne!(present.id, tree.id);
-        assert_eq!(notebook.add_tag("🎁").unwrap(), present);
-        assert_eq!(notebook.find_tag("🎄").unwrap(), Some(tree));
+        for name in ["🎁", "!!!"] {
+            assert!(matches!(notebook.add_tag(name), Err(Error::NoTagName)));
+            assert!(matches!(
+                notebook.rename_tag(work.id, name),
+                Err(Error::NoTagName)
+            ));
+        }
+        assert!(matches!(
+            notebook.add_note(NewNote {
+                body: "Loves lavender candles".into(),
+                tags: vec!["gifts".into(), "🎁".into()],
+                ..NewNote::default()
+            }),
+            Err(Error::NoTagName)
+        ));
+        assert_eq!(notebook.tags().unwrap(), vec![work]);
+        assert!(notebook.search("lavender").unwrap().is_empty());
+    }
+
+    #[test]
+    fn renaming_a_tag_stores_the_handle() {
+        let mut notebook = empty();
+        let tag = notebook.add_tag("work").unwrap();
+
+        assert_eq!(
+            notebook.rename_tag(tag.id, "New Name").unwrap().name,
+            "new-name"
+        );
+        assert_eq!(notebook.tag(tag.id).unwrap().unwrap().name, "new-name");
     }
 
     #[test]
@@ -169,7 +202,7 @@ mod tests {
             .into_iter()
             .map(|tag| tag.name)
             .collect();
-        assert_eq!(offered, ["gift ideas", "gifts"]);
+        assert_eq!(offered, ["gift-ideas", "gifts"]);
     }
 
     #[test]

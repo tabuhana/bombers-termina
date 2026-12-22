@@ -1,5 +1,5 @@
 use crate::Id;
-use crate::names::{handle, name_key, short_id};
+use crate::names::{handle, short_id};
 
 pub const FORMAT: &[u8] = b"meta/format";
 pub const NOTES: &str = "note/";
@@ -12,6 +12,7 @@ pub const WORDS: &str = "word/";
 pub const FIRST_FORMAT: &str = "first-format/";
 pub const FORMAT_1: &str = "format-1/";
 pub const FORMAT_2: &str = "format-2/";
+pub const FORMAT_3: &str = "format-3/";
 
 pub fn note(id: Id) -> Vec<u8> {
     format!("{NOTES}{id}").into_bytes()
@@ -38,11 +39,11 @@ pub fn tag_name(name: &str) -> Vec<u8> {
 }
 
 pub fn tags_starting(name: &str) -> String {
-    format!("{TAGS_BY_NAME}{}", name_key(name))
+    format!("{TAGS_BY_NAME}{}", handle(name))
 }
 
 pub fn kind_name(name: &str) -> Vec<u8> {
-    format!("{KINDS_BY_NAME}{}", name_key(name)).into_bytes()
+    format!("{KINDS_BY_NAME}{}", handle(name)).into_bytes()
 }
 
 pub fn kind_note(kind: Id, note: Id) -> Vec<u8> {

@@ -365,7 +365,7 @@ mod tests {
 
         let tags = notebook.tags().unwrap();
         assert_eq!(tags.len(), 1);
-        assert_eq!(tags[0].name, "Gift ideas");
+        assert_eq!(tags[0].name, "gift-ideas");
         assert_eq!(note.tags.into_iter().collect::<Vec<_>>(), vec![tags[0].id]);
     }
 

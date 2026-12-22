@@ -1,18 +1,13 @@
-use std::collections::BTreeMap;
-
 use super::super::Notebook;
 use super::super::notes::stage_note;
-use super::{FORMAT, keep, same};
-use crate::names::{fold, name_key};
-use crate::record::{decode_record, encode_value};
+use super::{
+    FORMAT_3, format_3_key, format_3_kind_name, format_3_tag_name, keep, merge, moved, records,
+    same,
+};
+use crate::names::fold;
+use crate::record::{decode_record, decode_value, encode_value};
 use crate::store::{Batch, Store};
 use crate::{Error, Id, Kind, Note, Result, Tag, keys};
-
-struct Retired {
-    id: Id,
-    into: Id,
-    bytes: Vec<u8>,
-}
 
 impl<S: Store> Notebook<S> {
     // Format 2 indexed names as written. From 3 they are indexed by handle,
@@ -33,13 +28,14 @@ impl<S: Store> Notebook<S> {
             batch.delete(folded_kind_name(&kind.name));
         }
 
-        let (tags, old_tags) = merge(tags, |tag| (tag.id, &tag.name));
-        let (kinds, old_kinds) = merge(kinds, |kind| (kind.id, &kind.name));
+        let (tags, old_tags) = merge(tags, |tag| (tag.id, format_3_key(&tag.name)));
+        let (kinds, old_kinds) = merge(kinds, |kind| (kind.id, format_3_key(&kind.name)));
+        let (tags, kinds) = (records(tags), records(kinds));
         for tag in &tags {
-            batch.put(keys::tag_name(&tag.name), encode_value(&tag.id)?);
+            batch.put(format_3_tag_name(&tag.name), encode_value(&tag.id)?);
         }
         for kind in &kinds {
-            batch.put(keys::kind_name(&kind.name), encode_value(&kind.id)?);
+            batch.put(format_3_kind_name(&kind.name), encode_value(&kind.id)?);
         }
         for old in &old_tags {
             keep(&mut batch, keys::FORMAT_2, keys::tag(old.id), &old.bytes);
@@ -50,19 +46,10 @@ impl<S: Store> Notebook<S> {
             batch.delete(keys::kind(old.id));
         }
 
-        let tag_moves: BTreeMap<Id, Id> = old_tags.iter().map(|t| (t.id, t.into)).collect();
-        let kind_moves: BTreeMap<Id, Id> = old_kinds.iter().map(|k| (k.id, k.into)).collect();
-        let moved = |moves: &BTreeMap<Id, Id>, id: Id| moves.get(&id).copied().unwrap_or(id);
         let mut changed = Vec::new();
         for (before, bytes) in &notes {
             batch.delete(folded_note_name(before.name(), before.id));
-            let mut after = before.clone();
-            after.kind = before.kind.map(|kind| moved(&kind_moves, kind));
-            after.tags = before
-                .tags
-                .iter()
-                .map(|&tag| moved(&tag_moves, tag))
-                .collect();
+            let after = moved(before, &old_kinds, &old_tags);
             if after == *before {
                 batch.put(
                     keys::name(before.name(), before.id),
@@ -74,17 +61,19 @@ impl<S: Store> Notebook<S> {
                 changed.push(after);
             }
         }
-        batch.put(keys::FORMAT.to_vec(), vec![FORMAT]);
+        batch.put(keys::FORMAT.to_vec(), vec![FORMAT_3]);
         self.store.write(batch)?;
 
         for note in &changed {
             same(self.note(note.id)?, note)?;
         }
         for tag in &tags {
-            same(self.find_tag(&tag.name)?, tag)?;
+            same(self.pointed(&format_3_tag_name(&tag.name))?, &tag.id)?;
+            same(self.tag(tag.id)?, tag)?;
         }
         for kind in &kinds {
-            same(self.find_kind(&kind.name)?, kind)?;
+            same(self.pointed(&format_3_kind_name(&kind.name))?, &kind.id)?;
+            same(self.kind(kind.id)?, kind)?;
         }
         for old in &old_tags {
             if self.tag(old.id)?.is_some() {
@@ -98,26 +87,13 @@ impl<S: Store> Notebook<S> {
         }
         Ok(())
     }
-}
 
-// Entries come in id order, so the first with a name is the oldest: it stays.
-fn merge<T>(
-    entries: Vec<(T, Vec<u8>)>,
-    id_and_name: fn(&T) -> (Id, &str),
-) -> (Vec<T>, Vec<Retired>) {
-    let mut oldest: BTreeMap<String, Id> = BTreeMap::new();
-    let mut kept = Vec::new();
-    let mut retired = Vec::new();
-    for (entry, bytes) in entries {
-        let (id, name) = id_and_name(&entry);
-        let into = *oldest.entry(name_key(name)).or_insert(id);
-        if into == id {
-            kept.push(entry);
-        } else {
-            retired.push(Retired { id, into, bytes });
-        }
+    fn pointed(&self, key: &[u8]) -> Result<Option<Id>> {
+        self.store
+            .get(key)?
+            .map(|bytes| decode_value(&bytes))
+            .transpose()
     }
-    (kept, retired)
 }
 
 fn folded_note_name(name: &str, id: Id) -> Vec<u8> {
@@ -256,19 +232,23 @@ mod tests {
     }
 
     #[test]
-    fn names_are_found_by_handle_and_stored_as_written() {
+    fn names_are_found_by_handle() {
         let Format2 {
             store, books, sam, ..
         } = format_2();
 
         let notebook = Notebook::open(store).unwrap();
 
-        assert_eq!(entry(&notebook, keys::FORMAT), Some(vec![3]));
+        assert_eq!(entry(&notebook, keys::FORMAT), Some(vec![4]));
         assert_eq!(
             notebook.find_notes("sam-willson").unwrap(),
             vec![sam.clone()]
         );
-        assert_eq!(notebook.find_kind("my-books").unwrap(), Some(books.clone()));
+        let renamed = Kind {
+            name: "my-books".into(),
+            ..books.clone()
+        };
+        assert_eq!(notebook.find_kind("my-books").unwrap(), Some(renamed));
         assert_eq!(
             entry(&notebook, &folded_note_name("Sam Willson", sam.id)),
             None
@@ -293,6 +273,14 @@ mod tests {
 
         let notebook = Notebook::open(store).unwrap();
 
+        let books = Kind {
+            name: "my-books".into(),
+            ..books
+        };
+        let gifts = Tag {
+            name: "gift-ideas".into(),
+            ..gifts
+        };
         let moved_candles = Note {
             tags: BTreeSet::from([gifts.id]),
             ..candles.clone()

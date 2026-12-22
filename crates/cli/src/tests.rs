@@ -2,7 +2,7 @@ use clap::error::ErrorKind;
 use termina_core::Notebook;
 use termina_core::store::MemoryStore;
 
-use crate::args::{command, parse};
+use crate::args::{Args, command, parse};
 use crate::run::run;
 
 struct Session {
@@ -17,10 +17,9 @@ impl Session {
     }
 
     fn say(&mut self, words: &[&str]) -> String {
-        let args = parse(std::iter::once("bnb").chain(words.iter().copied())).unwrap();
         let mut out = Vec::new();
-        let done = args
-            .into_command()
+        let done = parse(std::iter::once("bnb").chain(words.iter().copied()))
+            .and_then(Args::into_command)
             .and_then(|command| run(command, &mut self.notebook, &mut out));
         match done {
             Ok(()) => masked(&String::from_utf8(out).unwrap()),
@@ -81,15 +80,34 @@ fn help_has_no_tagline() {
 fn one_word_without_create_is_not_a_note() {
     let mut bnb = Session::new();
 
-    assert_eq!(
-        bnb.say(&["serach"]),
-        "error: no command called serach; to save a one-word note: bnb create serach\n"
-    );
+    let hint = "error: no command called serach; to save a one-word note: bnb create \"serach\"\n";
+    assert_eq!(bnb.say(&["serach"]), hint);
+    assert_eq!(bnb.say(&["serach", "tea"]), hint);
     assert_eq!(bnb.say(&["search", "word", "serach"]), "Nothing found\n");
     assert!(bnb.say(&["create", "Dune"]).starts_with("Saved "));
     assert_eq!(
         bnb.say(&["search", "word", "dune"]),
         "• Dune\n  DATE · ID\n"
+    );
+}
+
+#[test]
+fn the_shorthand_never_makes_a_kind() {
+    let mut bnb = Session::new();
+
+    assert_eq!(
+        bnb.say(&["kind", "book"]),
+        "error: no command called kind; to make a kind: bnb create kind \"book\"\n"
+    );
+    assert_eq!(
+        bnb.say(&["kind", "science", "fiction"]),
+        "error: no command called kind; to make a kind: bnb create kind \"science-fiction\"\n"
+    );
+    assert!(bnb.say(&["kind book"]).starts_with("Saved "));
+    assert_eq!(bnb.say(&["list", "kinds"]), "person\n");
+    assert!(
+        bnb.say(&["Sam Willson", "-k", "person"])
+            .starts_with("Saved ")
     );
 }
 
@@ -124,16 +142,30 @@ fn shown(words: &[&str]) -> (ErrorKind, String) {
 }
 
 #[test]
-fn help_lists_flags_and_ends_with_where_to_go_next() {
-    let help = command().render_help().to_string();
+fn root_help_is_the_same_however_asked_and_leaves_out_the_shorthand() {
+    let (_, help) = shown(&["bnb", "--help"]);
+    for words in [&["bnb", "-h"][..], &["bnb", "help"]] {
+        assert_eq!(shown(words).1, help, "{words:?}");
+    }
 
-    assert!(help.contains("\nFlags:\n"));
-    assert!(help.contains("-v, --version"));
-    assert!(help.contains("\nbnb \"some text\" is short for bnb create \"some text\".\n"));
+    assert_eq!(help.matches("Usage:").count(), 1, "{help}");
+    assert!(help.contains("Usage: bnb <COMMAND>\n\n"), "{help}");
+    for absent in ["Arguments:", "--title", "--kind", "--page", "--tag"] {
+        assert!(!help.contains(absent), "{absent}: {help}");
+    }
+    assert!(help.contains("-v, --version"), "{help}");
     assert!(
         help.trim_end()
-            .ends_with("Use \"bnb <command> --help\" for more about a command.")
+            .ends_with("Use \"bnb <command> --help\" for more about a command."),
+        "{help}"
     );
+}
+
+#[test]
+fn create_help_still_lists_its_flags() {
+    let (_, help) = shown(&["bnb", "create", "--help"]);
+
+    assert!(help.contains("--page"), "{help}");
 }
 
 #[test]
@@ -209,7 +241,7 @@ fn writes_about_someone_and_reads_their_page() {
         "-t",
         "gift ideas",
     ]);
-    assert!(said.starts_with("Saved ") && said.ends_with("\nNew tag: gift ideas\n"));
+    assert!(said.starts_with("Saved ") && said.ends_with("\nNew tag: gift-ideas\n"));
     bnb.say(&["create", "Moved in April", "--page", "sam"]);
 
     assert_eq!(
@@ -217,8 +249,8 @@ fn writes_about_someone_and_reads_their_page() {
         "Sam\n\
          (person)\n\
          \n\
-         gift ideas\n\
-         • Loves lavender candles\n  DATE · ID · Sam · [gift ideas]\n\
+         gift-ideas\n\
+         • Loves lavender candles\n  DATE · ID · Sam · [gift-ideas]\n\
          \n\
          Other\n\
          • Moved in April\n  DATE · ID · Sam\n"
@@ -226,7 +258,7 @@ fn writes_about_someone_and_reads_their_page() {
 }
 
 #[test]
-fn names_are_typed_as_handles_and_shown_as_written() {
+fn notes_keep_their_names_while_tags_are_handles() {
     let mut bnb = Session::new();
     bnb.person("Sam Willson");
 
@@ -238,7 +270,7 @@ fn names_are_typed_as_handles_and_shown_as_written() {
         "-t",
         "gift ideas",
     ]);
-    assert!(first.ends_with("\nNew tag: gift ideas\n"), "{first}");
+    assert!(first.ends_with("\nNew tag: gift-ideas\n"), "{first}");
     let second = bnb.say(&[
         "create",
         "Wants a cookbook",
@@ -250,17 +282,53 @@ fn names_are_typed_as_handles_and_shown_as_written() {
     assert!(second.starts_with("Saved "), "{second}");
     assert!(!second.contains("New tag"), "{second}");
 
-    let notes = "• Wants a cookbook\n  DATE · ID · Sam Willson · [gift ideas]\n\
-                 • Loves lavender candles\n  DATE · ID · Sam Willson · [gift ideas]\n";
-    let page = format!("Sam Willson\n(person)\n\ngift ideas\n{notes}");
+    let notes = "• Wants a cookbook\n  DATE · ID · Sam Willson · [gift-ideas]\n\
+                 • Loves lavender candles\n  DATE · ID · Sam Willson · [gift-ideas]\n";
+    let page = format!("Sam Willson\n(person)\n\ngift-ideas\n{notes}");
     for typed in ["sam-willson", "Sam Willson", "sam willson"] {
         assert_eq!(bnb.say(&["view", typed]), page);
     }
     assert_eq!(
         bnb.say(&["search", "tag", "gift-ideas"]),
-        format!("gift ideas\n{notes}")
+        format!("gift-ideas\n{notes}")
     );
-    assert_eq!(bnb.say(&["list", "tags"]), "gift ideas\n");
+    assert_eq!(bnb.say(&["list", "tags"]), "gift-ideas\n");
+}
+
+#[test]
+fn tags_and_kinds_are_saved_as_handles() {
+    let mut bnb = Session::new();
+
+    let said = bnb.say(&["create", "x", "-t", "Gift Ideas"]);
+    assert!(
+        said.starts_with("Saved ") && said.ends_with("\nNew tag: gift-ideas\n"),
+        "{said}"
+    );
+    assert_eq!(
+        bnb.say(&["search", "tag", "gift-ideas"]),
+        "gift-ideas\n• x\n  DATE · ID · [gift-ideas]\n"
+    );
+    assert_eq!(
+        bnb.say(&["create", "kind", "Science Fiction"]),
+        "Added the kind science-fiction\n"
+    );
+    assert_eq!(bnb.say(&["list", "kinds"]), "person\nscience-fiction\n");
+}
+
+#[test]
+fn a_tag_or_kind_needs_a_letter_or_number() {
+    let mut bnb = Session::new();
+
+    assert_eq!(
+        bnb.say(&["create", "x", "-t", "🎁"]),
+        "error: a tag needs at least one letter or number\n"
+    );
+    assert_eq!(
+        bnb.say(&["create", "kind", "!!!"]),
+        "error: a kind needs at least one letter or number\n"
+    );
+    assert_eq!(bnb.say(&["list", "tags"]), "");
+    assert_eq!(bnb.say(&["list", "kinds"]), "person\n");
 }
 
 #[test]
@@ -449,11 +517,16 @@ fn creates_lists_renames_and_deletes_kinds() {
 #[test]
 fn an_unknown_kind_says_how_to_make_it() {
     let mut bnb = Session::new();
-    let hint = "error: no kind called book yet; make it with: bnb create kind book\n";
+    let hint = "error: no kind called book yet; make it with: bnb create kind \"book\"\n";
 
     assert_eq!(bnb.say(&["create", "Dune", "-k", "book"]), hint);
     assert_eq!(bnb.say(&["list", "book"]), hint);
     assert_eq!(bnb.say(&["search", "book", "dune"]), hint);
+    assert_eq!(
+        bnb.say(&["create", "Dune", "-k", "science fiction"]),
+        "error: no kind called science-fiction yet; \
+         make it with: bnb create kind \"science-fiction\"\n"
+    );
 }
 
 #[test]
@@ -529,12 +602,12 @@ fn renaming_onto_a_tag_merges_and_deleting_keeps_notes() {
 
     assert_eq!(
         bnb.say(&["rename", "tag", "gifts", "gift ideas"]),
-        "Merged gifts into gift ideas\n"
+        "Merged gifts into gift-ideas\n"
     );
-    assert_eq!(bnb.say(&["list", "tags"]), "gift ideas\n");
+    assert_eq!(bnb.say(&["list", "tags"]), "gift-ideas\n");
     assert_eq!(
         bnb.say(&["rename", "tag", "gift ideas", "presents"]),
-        "Renamed gift ideas into presents\n"
+        "Renamed gift-ideas into presents\n"
     );
     assert_eq!(
         bnb.say(&["delete", "tag", "presents"]),
