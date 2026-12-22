@@ -26,11 +26,11 @@ pub enum Command {
     /// Add someone to your notebook
     AddPerson { name: String },
     /// List everyone
-    People,
+    ListPeople,
     /// Show every note with a tag
     Tag { name: String },
     /// List every tag
-    Tags,
+    ListTags,
     /// Rename a tag, or merge it into one that already has the new name
     RenameTag { from: String, to: String },
     /// Find notes by words, people and tags

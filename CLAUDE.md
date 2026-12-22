@@ -56,8 +56,8 @@ Values are `postcard` bytes. Names in keys are folded (lowercase, single spaces)
 ```
 bombers add-person Sam
 bombers add "Loves lavender candles" -p Sam -t "gift ideas" [--title ...]
-bombers Sam                 bombers people
-bombers tag "gift ideas"    bombers tags
+bombers Sam                 bombers list-people
+bombers tag "gift ideas"    bombers list-tags
 bombers rename-tag gifts "gift ideas"
 bombers search lavendr
 bombers export <empty folder>

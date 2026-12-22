@@ -52,7 +52,7 @@ pub fn run<S: Store>(
             let person = one_person(notebook, &words.join(" "))?;
             show::page(notebook, out, &notebook.person_page(person.id)?)?;
         }
-        Command::People => {
+        Command::ListPeople => {
             for person in notebook.people()? {
                 writeln!(out, "{}", person.name)?;
             }
@@ -64,7 +64,7 @@ pub fn run<S: Store>(
             writeln!(out, "{}", tag.name)?;
             show::notes(notebook, out, &notebook.notes_tagged(tag.id)?)?;
         }
-        Command::Tags => {
+        Command::ListTags => {
             for tag in notebook.tags()? {
                 writeln!(out, "{}", tag.name)?;
             }
@@ -194,6 +194,14 @@ mod tests {
     }
 
     #[test]
+    fn someone_named_like_a_list_still_has_a_page() {
+        let said = session(&[&["add-person", "Tags"], &["tags"], &["list-people"]]);
+
+        assert_eq!(said[1], "Tags\n");
+        assert_eq!(said[2], "Tags\n");
+    }
+
+    #[test]
     fn help_has_no_tagline() {
         use clap::CommandFactory;
         assert_eq!(Args::command().get_about(), None);
@@ -235,7 +243,7 @@ mod tests {
             &["add", "Loves lavender candles", "-t", "gifts"],
             &["add", "Wants a cookbook", "-t", "gift ideas"],
             &["rename-tag", "gifts", "gift ideas"],
-            &["tags"],
+            &["list-tags"],
         ]);
 
         assert_eq!(said[2], "Merged gifts into gift ideas\n");
