@@ -48,8 +48,8 @@ pub fn run<S: Store>(
             let person = notebook.add_person(&name)?;
             writeln!(out, "Added {}", person.name)?;
         }
-        Command::Person { name } => {
-            let person = one_person(notebook, &name)?;
+        Command::Person(words) => {
+            let person = one_person(notebook, &words.join(" "))?;
             show::page(notebook, out, &notebook.person_page(person.id)?)?;
         }
         Command::People => {
@@ -162,7 +162,7 @@ mod tests {
                 "gift ideas",
             ],
             &["add", "Moved in April", "--person", "sam"],
-            &["person", "Sam"],
+            &["Sam"],
         ]);
 
         assert_eq!(said[0], "Added Sam\n");
@@ -178,6 +178,25 @@ mod tests {
              Other\n\
              • Moved in April\n  Sam\n"
         );
+    }
+
+    #[test]
+    fn a_name_alone_opens_that_page() {
+        let said = session(&[
+            &["add-person", "Sam Lee"],
+            &["add", "Moved in April", "-p", "Sam Lee"],
+            &["Sam", "Lee"],
+            &["sam lee"],
+        ]);
+
+        assert_eq!(said[2], "Sam Lee\n\nOther\n• Moved in April\n  Sam Lee\n");
+        assert_eq!(said[3], said[2]);
+    }
+
+    #[test]
+    fn help_has_no_tagline() {
+        use clap::CommandFactory;
+        assert_eq!(Args::command().get_about(), None);
     }
 
     #[test]

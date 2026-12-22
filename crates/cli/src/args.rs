@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "bombers", about = "Your second brain, in the terminal.")]
+#[command(name = "bombers")]
 pub struct Args {
     #[command(subcommand)]
     pub command: Command,
@@ -25,8 +25,6 @@ pub enum Command {
     },
     /// Add someone to your notebook
     AddPerson { name: String },
-    /// Show a person's page
-    Person { name: String },
     /// List everyone
     People,
     /// Show every note with a tag
@@ -39,4 +37,7 @@ pub enum Command {
     Search { words: Vec<String> },
     /// Write every note into an empty folder as a Markdown file
     Export { folder: PathBuf },
+    /// Show a person's page: bombers Sam
+    #[command(external_subcommand)]
+    Person(Vec<String>),
 }
