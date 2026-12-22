@@ -10,13 +10,13 @@ pub enum Error {
     Ids(#[from] ulid::MonotonicError),
     #[error("an index points at an entry that isn't there")]
     BrokenIndex,
-    #[error("a saved entry has version {0}, which this bombers doesn't know")]
+    #[error("a saved entry has version {0}, which this bnb doesn't know")]
     UnknownVersion(u8),
-    #[error("a saved entry holds more than this bombers understands, so it won't touch it")]
+    #[error("a saved entry holds more than this bnb understands, so it won't touch it")]
     ExtraBytes,
     #[error("an upgraded entry did not read back the same; the old copy is kept")]
     UpgradeMismatch,
-    #[error("this notebook was saved by a newer bombers; update this one")]
+    #[error("this notebook was saved by a newer bnb; update this one")]
     NewerNotebook,
     #[error("a name can't be empty")]
     EmptyName,
@@ -24,10 +24,16 @@ pub enum Error {
     EmptyNote,
     #[error("there is no note with the id {0}")]
     UnknownNote(Id),
-    #[error("there is no person with the id {0}")]
-    UnknownPerson(Id),
     #[error("there is no tag with the id {0}")]
     UnknownTag(Id),
+    #[error("there is no kind with the id {0}")]
+    UnknownKind(Id),
+    #[error("there is already a kind called {0}")]
+    KindExists(String),
+    #[error("{0} is a word the commands use, so a kind can't be called that")]
+    ReservedName(String),
+    #[error("a note can't be on its own page")]
+    OwnPage,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

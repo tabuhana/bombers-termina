@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::Notebook;
 use super::notes::stage_note;
-use crate::names::{clean, fold};
+use crate::names::{clean, name_key};
 use crate::record::{decode_value, encode_record, encode_value};
 use crate::store::{Batch, Store};
 use crate::{Error, Id, Result, Tag, keys};
@@ -22,7 +22,7 @@ impl<S: Store> Notebook<S> {
     ) -> Result<BTreeSet<Id>> {
         let mut unique = BTreeMap::new();
         for name in names {
-            unique.entry(fold(name)).or_insert(name);
+            unique.entry(name_key(name)).or_insert(name);
         }
         unique
             .into_values()
@@ -122,6 +122,38 @@ mod tests {
 
         assert_eq!(first, again);
         assert_eq!(notebook.tags().unwrap(), vec![first]);
+    }
+
+    #[test]
+    fn one_tag_per_handle_keeping_the_first_spelling() {
+        let mut notebook = empty();
+        let note = notebook
+            .add_note(NewNote {
+                body: "Loves lavender candles".into(),
+                tags: vec!["gift ideas".into(), "Gift-Ideas".into()],
+                ..NewNote::default()
+            })
+            .unwrap();
+
+        let tags = notebook.tags().unwrap();
+        assert_eq!(tags.len(), 1);
+        assert_eq!(tags[0].name, "gift ideas");
+        assert_eq!(
+            notebook.find_tag("gift-ideas").unwrap(),
+            Some(tags[0].clone())
+        );
+        assert_eq!(note.tags.len(), 1);
+    }
+
+    #[test]
+    fn tags_with_no_handle_stay_apart() {
+        let mut notebook = empty();
+        let present = notebook.add_tag("🎁").unwrap();
+        let tree = notebook.add_tag("🎄").unwrap();
+
+        assert_ne!(present.id, tree.id);
+        assert_eq!(notebook.add_tag("🎁").unwrap(), present);
+        assert_eq!(notebook.find_tag("🎄").unwrap(), Some(tree));
     }
 
     #[test]

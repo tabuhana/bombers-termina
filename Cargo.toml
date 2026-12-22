@@ -11,6 +11,7 @@ publish = false
 termina-core = { path = "crates/core" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+clap_complete = { version = "4", features = ["unstable-dynamic"] }
 dirs = "6"
 jiff = "0.2"
 postcard = { version = "1", features = ["alloc"] }

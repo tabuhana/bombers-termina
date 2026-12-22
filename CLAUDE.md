@@ -1,7 +1,7 @@
 # CLAUDE.md: Termina
 
 Termina is Bombers rebuilt from scratch in Rust: a second brain of notes,
-people and tags that runs as `bombers` in any terminal. The brief, and the
+people and tags that runs as `bnb` in any terminal. The brief, and the
 authority, is `../docs/features/termina.md`. Today's Bombers (`../client`,
 `../server`) is a reference only: none of its rules apply here unless the brief
 says so.
@@ -12,8 +12,8 @@ says so.
 Cargo.toml            the workspace: two crates, shared versions and lints
 scripts/check.sh      fmt, clippy (warnings fail), tests: the one check run
 crates/core/          the library. Never prints, reads keys or touches the network
-  src/model.rs        Note, Person, Tag, NewNote; Id is a ULID (sorts by time)
-  src/names.rs        clean, fold (ignore case and spacing), words, short_id
+  src/model.rs        Note, Kind, Tag, NewNote; Id is a ULID (sorts by time)
+  src/names.rs        clean, fold, handle (how a name is typed), words, short_id
   src/keys.rs         every key the notebook writes, in one place
   src/record.rs       how entries become bytes: a version byte, then postcard
   src/store/          the Store trait: get, scan a prefix, write a batch
@@ -21,66 +21,95 @@ crates/core/          the library. Never prints, reads keys or touches the netwo
     disk.rs           redb, one file on disk
   src/notebook/       Notebook: everything you can do, on any Store
     migrate.rs        runs on open; upgrades older notebooks, never deletes
-    people.rs         add, rename, delete, find by name or short id
-    tags.rs           add, find, autocomplete, rename (merges on a clash), delete
-    notes.rs          add, edit, delete; notes about a person or with a tag
-    page.rs           a person's page: a section per tag, then Other
-    search.rs         the word index plus people and tags, forgiving typos
+    migrate/handles.rs  the format 2 → 3 step (names indexed by handle)
+    notes.rs          create, edit, rename, delete; find by handle or short id
+    kinds.rs          create, rename, delete kinds; the notes of a kind
+    tags.rs           find, autocomplete, rename (merges on a clash), delete
+    page.rs           any note's page: a section per tag, then Other
+    search.rs         the word index plus page and tag names, forgiving typos
     export.rs         every note as a Markdown file (name + text)
-crates/cli/           the `bombers` program over core
-  src/args.rs         the commands (clap)
+crates/cli/           the `bnb` program over core
+  src/args.rs         the commands (clap), including the `bnb "text"` shorthand
   src/run.rs          what each command does
-  src/find.rs         turn what was typed into one person, note or tag
+  src/find.rs         turn what was typed into one note, tag or kind
   src/show.rs         how notes, pages and lists print
+  src/candidates.rs   what Tab offers (clap_complete's dynamic engine)
+  src/notebook.rs     where the notebook lives, and opening it
   src/tests.rs        the commands, run against a notebook in memory
 ```
 
 ## How the data sits
 
-The database is the only copy (his call, 2026-12-21). `bombers export` writes
+The database is the only copy (his call, 2026-12-21). `bnb export` writes
 readable Markdown files on demand, into an empty folder only.
+
+The note is the one thing he writes. A person is a note with the kind
+`person` (his call, 2026-12-21). A note's name is its title, or its first
+line. Any note has a page, and `-p` puts other notes on it. He makes the
+kinds; a new notebook starts with `person`.
+
+Names are shown as written ("Sam Willson", "gift ideas") and typed as a
+**handle**: lowercase, every run of other characters one hyphen
+(`sam-willson`, `gift-ideas`). Indexes key names by handle; a stored name is
+never rewritten. Two notes with one handle are told apart by short id. Tags
+and kinds are unique by handle.
 
 One sorted key-value store. A save writes the entry and its index keys in one
 batch, so they never disagree. Every question is a prefix scan.
 
 ```
-meta/format                the notebook's format (1)
-note/<id>                  the note        ┐ version byte, then postcard
-person/<id>                the person      │
-tag/<id>                   the tag         ┘
-person-name/<name>/<id>    → person id     people by name
-tag-name/<name>            → tag id        one tag per name, any case
-person-note/<person>/<id>  → note id       notes about someone
+meta/format                the notebook's format (3)
+note/<id>  kind/<id>  tag/<id>          version byte, then postcard
+name/<handle>/<id>         → note id       every note by its handle
+kind-name/<handle>         → kind id       one kind per handle
+kind-note/<kind>/<id>      → note id       notes of a kind
+page-note/<page>/<id>      → note id       notes on a page
+tag-name/<handle>          → tag id        one tag per handle
 tag-note/<tag>/<id>        → note id       notes with a tag
 word-note/<word>/<id>      → note id       notes containing a word
 word/<word>                → the word      every word ever written, for typos
-short/<short id>/<id>      → id            notes and people by their short id
+short/<short id>/<id>      → id            notes by their short id
 first-format/<key>         the bytes from before versions, kept for good
+format-1/<key>             format 1's people and notes, kept for good
+format-2/<key>             records changed by the format 3 step, kept for good
 ```
 
-- Names in keys are folded (lowercase, single spaces).
+- A tag or kind whose name has no letter or number has no handle; it keeps a
+  lowercase-name key and is reached by its exact text.
 - A short id is the last 6 letters of an id, lowercase; 4 or more find a match.
 - Changing a record's shape: raise its `VERSION` in `record.rs` and read the
   old version in `upgrade`. Changing what's stored around records: raise
-  `FORMAT` in `migrate.rs` and add a step. Neither ever deletes data.
+  `FORMAT` in `migrate.rs` and add a step that archives the old bytes first.
+  Neither ever deletes data.
 
 ## Commands
 
+Always `bnb <command>`, no hyphens in command words; a bare name opens nothing
+(his rules). The one shorthand: text with a space in it is a note.
+
 ```
-bombers add-note "Loves lavender candles" -p Sam -t "gift ideas" [--title ...]
-bombers edit-note <id> ["new text"] [--title T | --no-title] [-p ..] [--drop-person ..] [-t ..] [--drop-tag ..]
-bombers delete-note <id>
-bombers add-person Sam      bombers rename-person Sam Samantha    bombers delete-person Sam
-bombers Sam                 (a person's page; a short id works too)
-bombers list-people         bombers list-tags
-bombers rename-tag gifts "gift ideas"    bombers delete-tag gifts
-bombers search-tag "gift ideas"          bombers search-word lavendr
-bombers export <empty folder>
+bnb create "Sam Willson" -k person
+bnb create "Loves lavender candles" -p sam-willson -t gift-ideas [--title ...]
+bnb "Loves lavender candles" -p sam-willson      (short for create; needs a space)
+bnb create kind book
+bnb edit <note> ["new text"] [--title T | --no-title] [-k K | --no-kind] [-p ..] [--drop-page ..] [-t ..] [--drop-tag ..]
+bnb delete <note>          bnb delete tag <tag>        bnb delete kind <kind>
+bnb rename <note> <name>   bnb rename tag <from> <to>  bnb rename kind <from> <to>
+bnb view <note>
+bnb list tags              bnb list kinds              bnb list <kind>
+bnb search tag <tag>       bnb search word <words>     bnb search <kind> <words>
+bnb export <empty folder>
+bnb completion <shell>     prints the one line that turns on Tab (set up once)
+bnb -h / --help, bnb -v / --version
 ```
 
-Listing commands start with `list-`, searching ones with `search-`, so plain
-words stay free for names. The notebook lives at
-`<data folder>/termina/notebook.redb`, or in the folder `BOMBERS_HOME` names.
+`<note>` is a handle or a short id. A kind can't be called tag, tags, kind,
+kinds or word, since the commands use those words. The notebook lives at
+`<data folder>/termina/notebook.redb`, or in the folder `BNB_HOME` names.
+
+Tab asks `bnb` itself on every press, so new notes, tags, kinds and commands
+show up without setting it up again. After `view`, `-p`, `edit`, `delete` and
+`rename` it offers only notes with a kind or a title.
 
 ## Rules
 
@@ -90,11 +119,12 @@ words stay free for names. The notebook lives at
 - No OS branches unless the OS forces one. Line endings are LF (`.gitattributes`).
 - One heavy job at a time: ask Conductor for a GO before `scripts/check.sh` or
   any cargo build, and say when the machine is free.
-- Push after each commit (`tabuhana/bombers-termina`, private).
+- He approves the full command list before each commit. Push after each commit
+  (`tabuhana/bombers-termina`, private).
 - Never use the user's real name in code, comments or commits.
 - Migrations never delete data.
 
 ## Not built yet
 
-The full-screen terminal view; links, images and tables in notes; sync, the
-phone app, the window, the AI.
+The full-screen terminal view (`bnb open` is kept free for it); links, images
+and tables in notes; fields per kind; sync, the phone app, the window, the AI.

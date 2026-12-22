@@ -3,10 +3,13 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use termina_core::store::Store;
-use termina_core::{Id, NewNote, Notebook, short_id};
+use termina_core::{Id, NewNote, Note, Notebook, name_key, short_id};
 
-use crate::args::{AddNote, Command, EditNote};
-use crate::find::{one_note, one_person, one_tag};
+use crate::args::{
+    Command, Create, CreateOther, Delete, DeleteOther, Edit, List, Rename, RenameOther, Search,
+    Shell,
+};
+use crate::find::{one_kind, one_note, one_tag};
 use crate::show;
 
 pub fn run<S: Store>(
@@ -15,110 +18,71 @@ pub fn run<S: Store>(
     out: &mut impl Write,
 ) -> Result<()> {
     match command {
-        Command::AddNote(add) => add_note(notebook, out, add)?,
-        Command::EditNote(edit) => edit_note(notebook, out, edit)?,
-        Command::DeleteNote { note } => {
+        Command::Create(args) => create(notebook, out, args)?,
+        Command::Edit(args) => edit(notebook, out, args)?,
+        Command::Delete(args) => delete(notebook, out, args)?,
+        Command::Rename(args) => rename(notebook, out, args)?,
+        Command::View { note } => {
             let note = one_note(notebook, &note)?;
-            notebook.delete_note(note.id)?;
-            writeln!(out, "Deleted: {}", show::first_line(&note))?;
+            show::page(notebook, out, &notebook.page(note.id)?)?;
         }
-        Command::AddPerson { name } => {
-            let twins = notebook.people_named(&name)?.len();
-            let person = notebook.add_person(&name)?;
-            writeln!(out, "Added {}  {}", person.name, short_id(person.id))?;
-            if twins > 0 {
-                writeln!(
-                    out,
-                    "There are now {} people called {}; use their ids to tell them apart",
-                    twins + 1,
-                    person.name
-                )?;
-            }
-        }
-        Command::RenamePerson { person, name } => {
-            let before = one_person(notebook, &person)?;
-            let after = notebook.rename_person(before.id, &name)?;
-            writeln!(out, "Renamed {} to {}", before.name, after.name)?;
-        }
-        Command::DeletePerson { person } => {
-            let person = one_person(notebook, &person)?;
-            notebook.delete_person(person.id)?;
-            writeln!(out, "Deleted {}; their notes stay", person.name)?;
-        }
-        Command::Person(words) => {
-            let person = one_person(notebook, &words.join(" "))?;
-            show::page(notebook, out, &notebook.person_page(person.id)?)?;
-        }
-        Command::ListPeople => show::people(out, &notebook.people()?)?,
-        Command::ListTags => {
-            for tag in notebook.tags()? {
-                writeln!(out, "{}", tag.name)?;
-            }
-        }
-        Command::RenameTag { from, to } => {
-            let tag = one_tag(notebook, &from)?;
-            let kept = notebook.rename_tag(tag.id, &to)?;
-            let done = if kept.id == tag.id {
-                "Renamed"
-            } else {
-                "Merged"
-            };
-            writeln!(out, "{done} {} into {}", tag.name, kept.name)?;
-        }
-        Command::DeleteTag { name } => {
-            let tag = one_tag(notebook, &name)?;
-            notebook.delete_tag(tag.id)?;
-            writeln!(out, "Deleted the tag {}; its notes stay", tag.name)?;
-        }
-        Command::SearchTag { name } => {
-            let tag = one_tag(notebook, &name)?;
-            writeln!(out, "{}", tag.name)?;
-            show::notes(notebook, out, &notebook.notes_tagged(tag.id)?)?;
-        }
-        Command::SearchWord { words } => {
-            let found = notebook.search(&words.join(" "))?;
-            if found.is_empty() {
-                writeln!(out, "Nothing found")?;
-            }
-            show::notes(notebook, out, &found)?;
-        }
+        Command::List(args) => list(notebook, out, args)?,
+        Command::Search(args) => search(notebook, out, args)?,
         Command::Export { folder } => export(notebook, out, &folder)?,
+        Command::Completion { shell } => completion(out, shell)?,
     }
     Ok(())
 }
 
-fn add_note<S: Store>(
+fn create<S: Store>(
     notebook: &mut Notebook<S>,
     out: &mut impl Write,
-    add: AddNote,
+    create: Create,
 ) -> Result<()> {
-    let mut people = Vec::new();
-    for name in &add.people {
-        people.push(one_person(notebook, name)?.id);
+    if let Some(CreateOther::Kind { name }) = create.other {
+        let kind = notebook.add_kind(&name)?;
+        writeln!(out, "Added the kind {}", kind.name)?;
+        return Ok(());
     }
-    let fresh = new_tags(notebook, &add.tags)?;
+
+    let new = create.note;
+    let kind = match &new.kind {
+        Some(name) => Some(one_kind(notebook, name)?.id),
+        None => None,
+    };
+    let mut pages = Vec::new();
+    for name in &new.pages {
+        pages.push(one_note(notebook, name)?.id);
+    }
+    let fresh = new_tags(notebook, &new.tags)?;
     let note = notebook.add_note(NewNote {
-        title: add.title,
-        body: add.text,
-        people,
-        tags: add.tags,
+        title: new.title,
+        body: new.text.context("a note needs its text")?,
+        kind,
+        pages,
+        tags: new.tags,
     })?;
     saved(out, note.id, &fresh)
 }
 
-fn edit_note<S: Store>(
-    notebook: &mut Notebook<S>,
-    out: &mut impl Write,
-    edit: EditNote,
-) -> Result<()> {
+fn edit<S: Store>(notebook: &mut Notebook<S>, out: &mut impl Write, edit: Edit) -> Result<()> {
     let note = one_note(notebook, &edit.note)?;
 
-    let mut people = note.people.clone();
-    for name in &edit.people {
-        people.insert(one_person(notebook, name)?.id);
+    let kind = if edit.no_kind {
+        None
+    } else {
+        match &edit.kind {
+            Some(name) => Some(one_kind(notebook, name)?.id),
+            None => note.kind,
+        }
+    };
+
+    let mut pages = note.pages.clone();
+    for name in &edit.pages {
+        pages.insert(one_note(notebook, name)?.id);
     }
-    for name in &edit.drop_people {
-        people.remove(&one_person(notebook, name)?.id);
+    for name in &edit.drop_pages {
+        pages.remove(&one_note(notebook, name)?.id);
     }
 
     let mut tag_ids = note.tags.clone();
@@ -145,19 +109,124 @@ fn edit_note<S: Store>(
         NewNote {
             title,
             body: edit.text.unwrap_or(note.body),
-            people: people.into_iter().collect(),
+            kind,
+            pages: pages.into_iter().collect(),
             tags,
         },
     )?;
     saved(out, note.id, &fresh)
 }
 
+fn delete<S: Store>(
+    notebook: &mut Notebook<S>,
+    out: &mut impl Write,
+    delete: Delete,
+) -> Result<()> {
+    match delete.other {
+        Some(DeleteOther::Tag { name }) => {
+            let tag = one_tag(notebook, &name)?;
+            notebook.delete_tag(tag.id)?;
+            writeln!(out, "Deleted the tag {}; its notes stay", tag.name)?;
+        }
+        Some(DeleteOther::Kind { name }) => {
+            let kind = one_kind(notebook, &name)?;
+            notebook.delete_kind(kind.id)?;
+            writeln!(out, "Deleted the kind {}; its notes stay", kind.name)?;
+        }
+        None => {
+            let note = one_note(notebook, &delete.note.context("which note?")?)?;
+            notebook.delete_note(note.id)?;
+            writeln!(out, "Deleted: {}", note.name())?;
+        }
+    }
+    Ok(())
+}
+
+fn rename<S: Store>(
+    notebook: &mut Notebook<S>,
+    out: &mut impl Write,
+    rename: Rename,
+) -> Result<()> {
+    match rename.other {
+        Some(RenameOther::Tag { from, to }) => {
+            let tag = one_tag(notebook, &from)?;
+            let kept = notebook.rename_tag(tag.id, &to)?;
+            let done = if kept.id == tag.id {
+                "Renamed"
+            } else {
+                "Merged"
+            };
+            writeln!(out, "{done} {} into {}", tag.name, kept.name)?;
+        }
+        Some(RenameOther::Kind { from, to }) => {
+            let before = one_kind(notebook, &from)?;
+            let after = notebook.rename_kind(before.id, &to)?;
+            writeln!(out, "Renamed the kind {} to {}", before.name, after.name)?;
+        }
+        None => {
+            let before = one_note(notebook, &rename.note.context("which note?")?)?;
+            let name = rename.name.context("what should it be called?")?;
+            let after = notebook.rename_note(before.id, &name)?;
+            writeln!(out, "Renamed {} to {}", before.name(), after.name())?;
+        }
+    }
+    Ok(())
+}
+
+fn list<S: Store>(notebook: &Notebook<S>, out: &mut impl Write, list: List) -> Result<()> {
+    match list {
+        List::Tags => {
+            for tag in notebook.tags()? {
+                writeln!(out, "{}", tag.name)?;
+            }
+        }
+        List::Kinds => {
+            for kind in notebook.kinds()? {
+                writeln!(out, "{}", kind.name)?;
+            }
+        }
+        List::Kind(words) => {
+            let kind = one_kind(notebook, &words.join(" "))?;
+            show::names(out, &notebook.notes_of_kind(kind.id)?)?;
+        }
+    }
+    Ok(())
+}
+
+fn search<S: Store>(notebook: &Notebook<S>, out: &mut impl Write, search: Search) -> Result<()> {
+    match search {
+        Search::Tag { name } => {
+            let tag = one_tag(notebook, &name)?;
+            writeln!(out, "{}", tag.name)?;
+            found(notebook, out, &notebook.notes_tagged(tag.id)?)?;
+        }
+        Search::Word { words } => {
+            found(notebook, out, &notebook.search(&words.join(" "))?)?;
+        }
+        Search::Kind(words) => {
+            let (kind, words) = words.split_first().context("which kind?")?;
+            let kind = one_kind(notebook, kind)?;
+            found(
+                notebook,
+                out,
+                &notebook.search_kind(kind.id, &words.join(" "))?,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn found<S: Store>(notebook: &Notebook<S>, out: &mut impl Write, notes: &[Note]) -> Result<()> {
+    if notes.is_empty() {
+        writeln!(out, "Nothing found")?;
+    }
+    show::notes(notebook, out, notes)
+}
+
 fn new_tags<S: Store>(notebook: &Notebook<S>, names: &[String]) -> Result<Vec<String>> {
     let mut fresh: Vec<String> = Vec::new();
     for name in names {
-        let seen = fresh
-            .iter()
-            .any(|f| f.to_lowercase() == name.to_lowercase());
+        let seen = fresh.iter().any(|f| name_key(f) == name_key(name));
         if !seen && notebook.find_tag(name)?.is_none() {
             fresh.push(name.clone());
         }
@@ -190,6 +259,24 @@ fn export<S: Store>(notebook: &Notebook<S>, out: &mut impl Write, folder: &Path)
         "Exported {} notes to {}",
         files.len(),
         folder.display()
+    )?;
+    Ok(())
+}
+
+fn completion(out: &mut impl Write, shell: Shell) -> Result<()> {
+    let (file, line) = match shell {
+        Shell::Bash => ("~/.bashrc", "source <(COMPLETE=bash bnb)"),
+        Shell::Zsh => ("~/.zshrc", "source <(COMPLETE=zsh bnb)"),
+        Shell::Fish => ("~/.config/fish/config.fish", "COMPLETE=fish bnb | source"),
+        Shell::Powershell => (
+            "$PROFILE",
+            r#"$env:COMPLETE = "powershell"; bnb | Out-String | Invoke-Expression; Remove-Item Env:\COMPLETE"#,
+        ),
+        Shell::Elvish => ("~/.elvish/rc.elv", "eval (E:COMPLETE=elvish bnb | slurp)"),
+    };
+    writeln!(
+        out,
+        "Add this line to {file}, then open a new terminal:\n{line}"
     )?;
     Ok(())
 }

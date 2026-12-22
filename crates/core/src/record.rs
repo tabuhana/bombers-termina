@@ -1,7 +1,9 @@
-use serde::Serialize;
-use serde::de::DeserializeOwned;
+use std::collections::BTreeSet;
 
-use crate::{Error, Note, Person, Result, Tag};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::{Error, Id, Kind, Note, Result, Tag};
 
 pub trait Record: Serialize + DeserializeOwned {
     const VERSION: u8;
@@ -11,11 +13,41 @@ pub trait Record: Serialize + DeserializeOwned {
     }
 }
 
-impl Record for Note {
-    const VERSION: u8 = 1;
+// The shape of a note from before people became notes.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct OldNote {
+    pub id: Id,
+    pub title: Option<String>,
+    pub body: String,
+    pub people: BTreeSet<Id>,
+    pub tags: BTreeSet<Id>,
 }
 
-impl Record for Person {
+impl From<OldNote> for Note {
+    fn from(old: OldNote) -> Self {
+        Note {
+            id: old.id,
+            title: old.title,
+            body: old.body,
+            kind: None,
+            pages: old.people,
+            tags: old.tags,
+        }
+    }
+}
+
+impl Record for Note {
+    const VERSION: u8 = 2;
+
+    fn upgrade(version: u8, bytes: &[u8]) -> Result<Self> {
+        match version {
+            1 => Ok(exact::<OldNote>(bytes)?.into()),
+            _ => Err(Error::UnknownVersion(version)),
+        }
+    }
+}
+
+impl Record for Kind {
     const VERSION: u8 = 1;
 }
 
@@ -56,7 +88,6 @@ pub fn exact<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Id;
 
     #[test]
     fn a_record_starts_with_its_version() {
@@ -68,6 +99,33 @@ mod tests {
 
         assert_eq!(bytes[0], Tag::VERSION);
         assert_eq!(decode_record::<Tag>(&bytes).unwrap(), tag);
+    }
+
+    #[test]
+    fn a_version_1_note_is_upgraded() {
+        let page = Id::new();
+        let tag = Id::new();
+        let old = OldNote {
+            id: Id::new(),
+            title: Some("Trip".into()),
+            body: "It rained.".into(),
+            people: BTreeSet::from([page]),
+            tags: BTreeSet::from([tag]),
+        };
+        let mut bytes = vec![1];
+        bytes.extend(postcard::to_allocvec(&old).unwrap());
+
+        assert_eq!(
+            decode_record::<Note>(&bytes).unwrap(),
+            Note {
+                id: old.id,
+                title: Some("Trip".into()),
+                body: "It rained.".into(),
+                kind: None,
+                pages: BTreeSet::from([page]),
+                tags: BTreeSet::from([tag]),
+            }
+        );
     }
 
     #[test]

@@ -1,62 +1,179 @@
+use std::ffi::OsString;
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use anyhow::{Context, Result, bail};
+use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
+use clap_complete::engine::ArgValueCompleter;
+
+use crate::candidates;
 
 #[derive(Parser)]
-#[command(name = "bombers")]
+#[command(
+    name = "bnb",
+    version,
+    args_conflicts_with_subcommands = true,
+    subcommand_negates_reqs = true,
+    arg_required_else_help = true,
+    after_help = "bnb \"some text\" is short for bnb create \"some text\".\n\
+                  Use \"bnb <command> --help\" for more about a command."
+)]
 pub struct Args {
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
+    #[command(flatten)]
+    pub note: Option<NoteArgs>,
+}
+
+impl Args {
+    /// The command that was asked for; a note on its own is `create`.
+    pub fn into_command(self) -> Result<Command> {
+        if let Some(command) = self.command {
+            return Ok(command);
+        }
+        let note = self.note.context("a note needs its text")?;
+        // No command has a space, so only spaced text is sure to be a note.
+        if let Some(word) = &note.text
+            && !word.contains(char::is_whitespace)
+        {
+            bail!("no command called {word}; to save a one-word note: bnb create {word}");
+        }
+        Ok(Command::Create(Create { other: None, note }))
+    }
+}
+
+/// The commands as `bnb` shows and reads them.
+pub fn command() -> clap::Command {
+    // clap's own help and version flags can't be renamed or put under a heading.
+    let help = Arg::new("help")
+        .short('h')
+        .long("help")
+        .action(ArgAction::Help)
+        .global(true)
+        .help("Print help");
+    let version = Arg::new("version")
+        .short('v')
+        .long("version")
+        .action(ArgAction::Version)
+        .help("Print version");
+    under_flags(
+        Args::command()
+            .disable_help_flag(true)
+            .disable_version_flag(true)
+            .arg(help)
+            .arg(version),
+    )
+}
+
+/// The commands as Tab completion reads them.
+pub fn for_completion() -> clap::Command {
+    // The kind after `list` or `search` is an external subcommand, which can't
+    // be handed the typed word; an argument in its place can.
+    command()
+        .mut_subcommand("list", kind_slot)
+        .mut_subcommand("search", kind_slot)
+}
+
+fn kind_slot(command: clap::Command) -> clap::Command {
+    command.arg(Arg::new("of-kind").add(ArgValueCompleter::new(candidates::kinds)))
+}
+
+fn under_flags(command: clap::Command) -> clap::Command {
+    command
+        .mut_args(|arg| {
+            if arg.is_positional() {
+                arg
+            } else {
+                arg.help_heading("Flags")
+            }
+        })
+        .mut_subcommands(under_flags)
+}
+
+pub fn parse<I>(words: I) -> std::result::Result<Args, clap::Error>
+where
+    I: IntoIterator,
+    I::Item: Into<OsString> + Clone,
+{
+    Args::from_arg_matches(&command().try_get_matches_from(words)?)
 }
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Write a note
-    AddNote(AddNote),
-    /// Change a note, found by its id
-    EditNote(EditNote),
-    /// Delete a note, found by its id
-    DeleteNote { note: String },
-    /// Add someone to your notebook
-    AddPerson { name: String },
-    /// Rename someone, found by name or id
-    RenamePerson { person: String, name: String },
-    /// Delete someone, found by name or id; their notes stay
-    DeletePerson { person: String },
-    /// List everyone
-    ListPeople,
-    /// List every tag
-    ListTags,
-    /// Rename a tag, or merge it into one that already has the new name
-    RenameTag { from: String, to: String },
-    /// Delete a tag; its notes stay
-    DeleteTag { name: String },
-    /// Show every note with a tag
-    SearchTag { name: String },
-    /// Find notes by words, people and tags
-    SearchWord { words: Vec<String> },
+    /// Write a note, or make a kind
+    Create(Create),
+    /// Change a note, found by name or id
+    Edit(Edit),
+    /// Delete a note, a tag or a kind
+    Delete(Delete),
+    /// Rename a note, a tag or a kind
+    Rename(Rename),
+    /// Show a note and everything on its page
+    View {
+        #[arg(add = ArgValueCompleter::new(candidates::notes))]
+        note: String,
+    },
+    /// List tags, kinds, or the notes of a kind
+    #[command(subcommand, disable_help_subcommand = true)]
+    List(List),
+    /// Find notes by tag, by words, or within a kind
+    #[command(subcommand, disable_help_subcommand = true)]
+    Search(Search),
     /// Write every note into an empty folder as a Markdown file
     Export { folder: PathBuf },
-    /// Show a person's page: bombers Sam
-    #[command(external_subcommand)]
-    Person(Vec<String>),
+    /// Set up Tab completion for your shell (once)
+    Completion { shell: Shell },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Shell {
+    Bash,
+    Zsh,
+    Fish,
+    Powershell,
+    Elvish,
 }
 
 #[derive(clap::Args)]
-pub struct AddNote {
-    pub text: String,
+#[command(
+    args_conflicts_with_subcommands = true,
+    subcommand_negates_reqs = true,
+    disable_help_subcommand = true
+)]
+pub struct Create {
+    #[command(subcommand)]
+    pub other: Option<CreateOther>,
+    #[command(flatten)]
+    pub note: NoteArgs,
+}
+
+#[derive(clap::Args)]
+pub struct NoteArgs {
+    /// The note's text
+    #[arg(required = true)]
+    pub text: Option<String>,
     #[arg(long)]
     pub title: Option<String>,
-    /// Someone the note is about, by name or id (repeat for more)
-    #[arg(short, long = "person")]
-    pub people: Vec<String>,
+    /// What kind of note it is
+    #[arg(short, long, add = ArgValueCompleter::new(candidates::kinds))]
+    pub kind: Option<String>,
+    /// A note whose page this goes on, by name or id (repeat for more)
+    #[arg(short, long = "page", add = ArgValueCompleter::new(candidates::notes))]
+    pub pages: Vec<String>,
     /// A tag for the note (repeat for more)
-    #[arg(short, long = "tag")]
+    #[arg(short, long = "tag", add = ArgValueCompleter::new(candidates::tags))]
     pub tags: Vec<String>,
 }
 
+#[derive(Subcommand)]
+pub enum CreateOther {
+    /// Make a new kind of note
+    Kind { name: String },
+}
+
 #[derive(clap::Args)]
-pub struct EditNote {
+pub struct Edit {
+    /// The note, by name or id
+    #[arg(add = ArgValueCompleter::new(candidates::notes))]
     pub note: String,
     /// The note's new text
     pub text: Option<String>,
@@ -65,16 +182,108 @@ pub struct EditNote {
     /// Take the title off
     #[arg(long, conflicts_with = "title")]
     pub no_title: bool,
-    /// Add someone, by name or id
-    #[arg(short, long = "person")]
-    pub people: Vec<String>,
-    /// Take someone off, by name or id
-    #[arg(long = "drop-person")]
-    pub drop_people: Vec<String>,
+    /// Set what kind of note it is
+    #[arg(short, long, add = ArgValueCompleter::new(candidates::kinds))]
+    pub kind: Option<String>,
+    /// Take the kind off
+    #[arg(long, conflicts_with = "kind")]
+    pub no_kind: bool,
+    /// Put it on a page, by name or id
+    #[arg(short, long = "page", add = ArgValueCompleter::new(candidates::notes))]
+    pub pages: Vec<String>,
+    /// Take it off a page, by name or id
+    #[arg(long = "drop-page", add = ArgValueCompleter::new(candidates::notes))]
+    pub drop_pages: Vec<String>,
     /// Add a tag
-    #[arg(short, long = "tag")]
+    #[arg(short, long = "tag", add = ArgValueCompleter::new(candidates::tags))]
     pub tags: Vec<String>,
     /// Take a tag off
-    #[arg(long = "drop-tag")]
+    #[arg(long = "drop-tag", add = ArgValueCompleter::new(candidates::tags))]
     pub drop_tags: Vec<String>,
+}
+
+#[derive(clap::Args)]
+#[command(
+    args_conflicts_with_subcommands = true,
+    subcommand_negates_reqs = true,
+    disable_help_subcommand = true
+)]
+pub struct Delete {
+    #[command(subcommand)]
+    pub other: Option<DeleteOther>,
+    /// The note, by name or id
+    #[arg(required = true, add = ArgValueCompleter::new(candidates::notes))]
+    pub note: Option<String>,
+}
+
+#[derive(Subcommand)]
+pub enum DeleteOther {
+    /// Delete a tag; its notes stay
+    Tag {
+        #[arg(add = ArgValueCompleter::new(candidates::tags))]
+        name: String,
+    },
+    /// Delete a kind; its notes stay
+    Kind {
+        #[arg(add = ArgValueCompleter::new(candidates::kinds))]
+        name: String,
+    },
+}
+
+#[derive(clap::Args)]
+#[command(
+    args_conflicts_with_subcommands = true,
+    subcommand_negates_reqs = true,
+    disable_help_subcommand = true
+)]
+pub struct Rename {
+    #[command(subcommand)]
+    pub other: Option<RenameOther>,
+    /// The note, by name or id
+    #[arg(required = true, add = ArgValueCompleter::new(candidates::notes))]
+    pub note: Option<String>,
+    /// Its new name
+    #[arg(required = true)]
+    pub name: Option<String>,
+}
+
+#[derive(Subcommand)]
+pub enum RenameOther {
+    /// Rename a tag, or merge it into one that already has the new name
+    Tag {
+        #[arg(add = ArgValueCompleter::new(candidates::tags))]
+        from: String,
+        to: String,
+    },
+    /// Rename a kind
+    Kind {
+        #[arg(add = ArgValueCompleter::new(candidates::kinds))]
+        from: String,
+        to: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum List {
+    /// Every tag
+    Tags,
+    /// Every kind
+    Kinds,
+    /// The notes of a kind: bnb list person
+    #[command(external_subcommand)]
+    Kind(Vec<String>),
+}
+
+#[derive(Subcommand)]
+pub enum Search {
+    /// Every note with a tag
+    Tag {
+        #[arg(add = ArgValueCompleter::new(candidates::tags))]
+        name: String,
+    },
+    /// Notes found by their words, pages and tags
+    Word { words: Vec<String> },
+    /// Notes of one kind: bnb search person sam
+    #[command(external_subcommand)]
+    Kind(Vec<String>),
 }

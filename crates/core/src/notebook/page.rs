@@ -3,11 +3,11 @@ use std::collections::BTreeMap;
 use super::Notebook;
 use crate::names::fold;
 use crate::store::Store;
-use crate::{Error, Id, Note, Person, Result, Tag};
+use crate::{Error, Id, Note, Result, Tag};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Page {
-    pub person: Person,
+    pub note: Note,
     pub sections: Vec<Section>,
 }
 
@@ -18,12 +18,12 @@ pub struct Section {
 }
 
 impl<S: Store> Notebook<S> {
-    pub fn person_page(&self, id: Id) -> Result<Page> {
-        let person = self.person(id)?.ok_or(Error::UnknownPerson(id))?;
+    pub fn page(&self, id: Id) -> Result<Page> {
+        let note = self.note(id)?.ok_or(Error::UnknownNote(id))?;
 
         let mut tagged: BTreeMap<Id, Vec<Note>> = BTreeMap::new();
         let mut other = Vec::new();
-        for note in self.notes_about(id)? {
+        for note in self.notes_on(id)? {
             if note.tags.is_empty() {
                 other.push(note);
                 continue;
@@ -49,7 +49,7 @@ impl<S: Store> Notebook<S> {
             });
         }
 
-        Ok(Page { person, sections })
+        Ok(Page { note, sections })
     }
 }
 
@@ -61,10 +61,15 @@ mod tests {
     #[test]
     fn a_section_per_tag_then_other() {
         let mut notebook = empty();
-        let sam = notebook.add_person("Sam").unwrap();
+        let sam = notebook
+            .add_note(NewNote {
+                body: "Sam".into(),
+                ..NewNote::default()
+            })
+            .unwrap();
         let note = |body: &str, tags: &[&str]| NewNote {
             body: body.into(),
-            people: vec![sam.id],
+            pages: vec![sam.id],
             tags: tags.iter().map(|&tag| tag.into()).collect(),
             ..NewNote::default()
         };
@@ -80,7 +85,8 @@ mod tests {
             .unwrap();
         notebook.add_note(note("Moved in April", &[])).unwrap();
 
-        let page = notebook.person_page(sam.id).unwrap();
+        let page = notebook.page(sam.id).unwrap();
+        assert_eq!(page.note, sam);
         let shape: Vec<String> = page
             .sections
             .into_iter()

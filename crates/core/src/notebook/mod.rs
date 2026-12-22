@@ -1,8 +1,8 @@
 mod export;
+mod kinds;
 mod migrate;
 mod notes;
 mod page;
-mod people;
 mod search;
 mod tags;
 

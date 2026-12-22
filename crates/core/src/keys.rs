@@ -1,33 +1,36 @@
 use crate::Id;
-use crate::names::{fold, short_id};
+use crate::names::{handle, name_key, short_id};
 
 pub const FORMAT: &[u8] = b"meta/format";
 pub const NOTES: &str = "note/";
-pub const PEOPLE: &str = "person/";
 pub const TAGS: &str = "tag/";
-pub const PEOPLE_BY_NAME: &str = "person-name/";
+pub const KINDS: &str = "kind/";
+pub const NOTES_BY_NAME: &str = "name/";
 pub const TAGS_BY_NAME: &str = "tag-name/";
+pub const KINDS_BY_NAME: &str = "kind-name/";
 pub const WORDS: &str = "word/";
 pub const FIRST_FORMAT: &str = "first-format/";
+pub const FORMAT_1: &str = "format-1/";
+pub const FORMAT_2: &str = "format-2/";
 
 pub fn note(id: Id) -> Vec<u8> {
     format!("{NOTES}{id}").into_bytes()
-}
-
-pub fn person(id: Id) -> Vec<u8> {
-    format!("{PEOPLE}{id}").into_bytes()
 }
 
 pub fn tag(id: Id) -> Vec<u8> {
     format!("{TAGS}{id}").into_bytes()
 }
 
-pub fn person_name(name: &str, id: Id) -> Vec<u8> {
-    format!("{}{id}", people_named(name)).into_bytes()
+pub fn kind(id: Id) -> Vec<u8> {
+    format!("{KINDS}{id}").into_bytes()
 }
 
-pub fn people_named(name: &str) -> String {
-    format!("{PEOPLE_BY_NAME}{}/", fold(name))
+pub fn name(name: &str, id: Id) -> Vec<u8> {
+    format!("{}{id}", notes_named(name)).into_bytes()
+}
+
+pub fn notes_named(name: &str) -> String {
+    format!("{NOTES_BY_NAME}{}/", handle(name))
 }
 
 pub fn tag_name(name: &str) -> Vec<u8> {
@@ -35,15 +38,27 @@ pub fn tag_name(name: &str) -> Vec<u8> {
 }
 
 pub fn tags_starting(name: &str) -> String {
-    format!("{TAGS_BY_NAME}{}", fold(name))
+    format!("{TAGS_BY_NAME}{}", name_key(name))
 }
 
-pub fn person_note(person: Id, note: Id) -> Vec<u8> {
-    format!("{}{note}", notes_about(person)).into_bytes()
+pub fn kind_name(name: &str) -> Vec<u8> {
+    format!("{KINDS_BY_NAME}{}", name_key(name)).into_bytes()
 }
 
-pub fn notes_about(person: Id) -> String {
-    format!("person-note/{person}/")
+pub fn kind_note(kind: Id, note: Id) -> Vec<u8> {
+    format!("{}{note}", notes_of_kind(kind)).into_bytes()
+}
+
+pub fn notes_of_kind(kind: Id) -> String {
+    format!("kind-note/{kind}/")
+}
+
+pub fn page_note(page: Id, note: Id) -> Vec<u8> {
+    format!("{}{note}", notes_on(page)).into_bytes()
+}
+
+pub fn notes_on(page: Id) -> String {
+    format!("page-note/{page}/")
 }
 
 pub fn tag_note(tag: Id, note: Id) -> Vec<u8> {

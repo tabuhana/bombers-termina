@@ -1,33 +1,51 @@
 use anyhow::{Context, Result, bail};
 use termina_core::store::Store;
-use termina_core::{Note, Notebook, Person, Tag, short_id};
+use termina_core::{Kind, Note, Notebook, Tag, handle, short_id};
 
-pub fn one_person<S: Store>(notebook: &Notebook<S>, name: &str) -> Result<Person> {
-    let mut found = notebook.find_people(name)?;
+use crate::show::kind_name;
+
+pub fn one_note<S: Store>(notebook: &Notebook<S>, name_or_id: &str) -> Result<Note> {
+    let mut found = notebook.find_notes(name_or_id)?;
     match found.len() {
-        0 => bail!("no one called {name} yet; add them with: bombers add-person \"{name}\""),
+        0 => bail!("nothing called {} yet", hinted(name_or_id)),
         1 => Ok(found.remove(0)),
         count => {
-            let ids: Vec<String> = found.iter().map(|p| short_id(p.id)).collect();
+            let mut ids = Vec::new();
+            for note in &found {
+                let mut id = short_id(note.id);
+                if let Some(kind) = note.kind {
+                    id.push_str(&format!(" ({})", kind_name(notebook, kind)?));
+                }
+                ids.push(id);
+            }
             bail!(
-                "{count} people are called {name}; use one of their ids instead: {}",
+                "{count} notes are called {}; use one of their ids instead: {}",
+                hinted(name_or_id),
                 ids.join(", ")
             )
         }
     }
 }
 
-pub fn one_note<S: Store>(notebook: &Notebook<S>, id: &str) -> Result<Note> {
-    let mut found = notebook.find_notes(id)?;
-    match found.len() {
-        0 => bail!("no note has the id {id}"),
-        1 => Ok(found.remove(0)),
-        _ => bail!("more than one note's id starts with {id}; type more of it"),
-    }
-}
-
 pub fn one_tag<S: Store>(notebook: &Notebook<S>, name: &str) -> Result<Tag> {
     notebook
         .find_tag(name)?
-        .with_context(|| format!("there is no tag called {name}"))
+        .with_context(|| format!("there is no tag called {}", hinted(name)))
+}
+
+pub fn one_kind<S: Store>(notebook: &Notebook<S>, name: &str) -> Result<Kind> {
+    notebook.find_kind(name)?.with_context(|| {
+        let name = hinted(name);
+        format!("no kind called {name} yet; make it with: bnb create kind {name}")
+    })
+}
+
+// What was typed, as the handle it was looked up by.
+fn hinted(typed: &str) -> String {
+    let handle = handle(typed);
+    if handle.is_empty() {
+        typed.to_string()
+    } else {
+        handle
+    }
 }

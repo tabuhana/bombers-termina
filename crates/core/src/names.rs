@@ -9,6 +9,33 @@ pub fn fold(name: &str) -> String {
     clean(name).unwrap_or_default().to_lowercase()
 }
 
+/// How a name is typed and indexed: "Sam Willson" is `sam-willson`. Empty
+/// when the name holds no letter or number.
+pub fn handle(name: &str) -> String {
+    name.split(|c: char| !c.is_alphanumeric())
+        .filter(|run| !run.is_empty())
+        .map(|run| {
+            // Lowercasing can add marks, which would split the handle on a second pass.
+            run.chars()
+                .flat_map(char::to_lowercase)
+                .filter(|c| c.is_alphanumeric())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// What tells two tag or kind names apart: the handle. Names with none, like
+/// "🎁", have no id to be typed by either, so they stay apart by their text.
+pub fn name_key(name: &str) -> String {
+    let handle = handle(name);
+    if handle.is_empty() {
+        fold(name)
+    } else {
+        handle
+    }
+}
+
 pub fn words(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
@@ -34,6 +61,29 @@ mod tests {
     #[test]
     fn fold_ignores_case_and_spacing() {
         assert_eq!(fold(" Gift  Ideas"), fold("gift ideas"));
+    }
+
+    #[test]
+    fn a_handle_is_lowercase_with_hyphens() {
+        assert_eq!(handle("Sam Willson"), "sam-willson");
+        assert_eq!(handle("sam-willson"), "sam-willson");
+        assert_eq!(handle("gift ideas"), "gift-ideas");
+        assert_eq!(handle("  Gift--Ideas! "), "gift-ideas");
+        assert_eq!(handle("José's 2nd"), "josé-s-2nd");
+        assert_eq!(handle(&handle("İzmir")), handle("İzmir"));
+    }
+
+    #[test]
+    fn a_name_with_no_letter_or_number_has_no_handle() {
+        assert_eq!(handle("!!!"), "");
+        assert_eq!(handle(" 🎁 - 🎄 "), "");
+        assert_eq!(handle(""), "");
+    }
+
+    #[test]
+    fn names_without_a_handle_stay_apart() {
+        assert_eq!(name_key("Gift Ideas"), name_key("gift-ideas"));
+        assert_ne!(name_key("🎁"), name_key("🎄"));
     }
 
     #[test]

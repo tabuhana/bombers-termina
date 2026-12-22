@@ -12,23 +12,15 @@ impl<S: Store> Notebook<S> {
         if wanted.is_empty() {
             return Ok(Vec::new());
         }
-        let known: Vec<String> = self
-            .store
-            .scan(keys::WORDS.as_bytes())?
-            .iter()
-            .map(|bytes| decode_value(bytes))
-            .collect::<Result<_>>()?;
-        let people = self.people()?;
+        let known = self.known_words()?;
+        let pages: Vec<Note> = self.load_listed(keys::NOTES_BY_NAME, keys::note)?;
         let tags = self.tags()?;
 
         let mut found: Option<BTreeSet<Id>> = None;
         for want in &wanted {
-            let mut hits = BTreeSet::new();
-            for word in known.iter().filter(|word| close(want, word)) {
-                hits.extend(self.ids(&keys::notes_with_word(word))?);
-            }
-            for person in people.iter().filter(|p| named(want, &p.name)) {
-                hits.extend(self.ids(&keys::notes_about(person.id))?);
+            let mut hits = self.with_word_close_to(want, &known)?;
+            for page in pages.iter().filter(|p| named(want, p.name())) {
+                hits.extend(self.ids(&keys::notes_on(page.id))?);
             }
             for tag in tags.iter().filter(|t| named(want, &t.name)) {
                 hits.extend(self.ids(&keys::notes_tagged(tag.id))?);
@@ -39,9 +31,46 @@ impl<S: Store> Notebook<S> {
             });
         }
 
-        found
-            .unwrap_or_default()
-            .into_iter()
+        self.newest(found.unwrap_or_default())
+    }
+
+    pub fn search_kind(&self, kind: Id, query: &str) -> Result<Vec<Note>> {
+        if query.trim().is_empty() {
+            return self.notes_of_kind(kind);
+        }
+        let wanted = words(query);
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let known = self.known_words()?;
+
+        let mut found: BTreeSet<Id> = self.ids(&keys::notes_of_kind(kind))?.into_iter().collect();
+        for want in &wanted {
+            let hits = self.with_word_close_to(want, &known)?;
+            found.retain(|id| hits.contains(id));
+        }
+
+        self.newest(found)
+    }
+
+    fn known_words(&self) -> Result<Vec<String>> {
+        self.store
+            .scan(keys::WORDS.as_bytes())?
+            .iter()
+            .map(|bytes| decode_value(bytes))
+            .collect()
+    }
+
+    fn with_word_close_to(&self, want: &str, known: &[String]) -> Result<BTreeSet<Id>> {
+        let mut hits = BTreeSet::new();
+        for word in known.iter().filter(|word| close(want, word)) {
+            hits.extend(self.ids(&keys::notes_with_word(word))?);
+        }
+        Ok(hits)
+    }
+
+    fn newest(&self, ids: BTreeSet<Id>) -> Result<Vec<Note>> {
+        ids.into_iter()
             .rev()
             .map(|id| self.note(id)?.ok_or(Error::BrokenIndex))
             .collect()
@@ -87,6 +116,13 @@ mod tests {
     use crate::NewNote;
     use crate::notebook::empty;
 
+    fn small(body: &str) -> NewNote {
+        NewNote {
+            body: body.into(),
+            ..NewNote::default()
+        }
+    }
+
     #[test]
     fn counts_typos() {
         assert_eq!(distance("candle", "candle"), 0);
@@ -104,23 +140,17 @@ mod tests {
     }
 
     #[test]
-    fn finds_notes_by_words_people_and_tags() {
+    fn finds_notes_by_words_pages_and_tags() {
         let mut notebook = empty();
-        let sam = notebook.add_person("Sam").unwrap();
+        let sam = notebook.add_note(small("Sam")).unwrap();
         let candles = notebook
             .add_note(NewNote {
-                body: "Loves lavender candles, the ones from the market".into(),
-                people: vec![sam.id],
+                pages: vec![sam.id],
                 tags: vec!["gift ideas".into()],
-                ..NewNote::default()
+                ..small("Loves lavender candles, the ones from the market")
             })
             .unwrap();
-        let bread = notebook
-            .add_note(NewNote {
-                body: "Bread from the market".into(),
-                ..NewNote::default()
-            })
-            .unwrap();
+        let bread = notebook.add_note(small("Bread from the market")).unwrap();
 
         assert_eq!(notebook.search("lavendr").unwrap(), vec![candles.clone()]);
         assert_eq!(notebook.search("sam gift").unwrap(), vec![candles.clone()]);
@@ -129,19 +159,61 @@ mod tests {
     }
 
     #[test]
-    fn a_renamed_person_is_found_by_the_new_name() {
+    fn a_regular_search_finds_notes_on_a_matching_page() {
         let mut notebook = empty();
-        let sam = notebook.add_person("Sam").unwrap();
-        let note = notebook
+        let sam = notebook.add_note(small("Sam Willson")).unwrap();
+        let moved = notebook
             .add_note(NewNote {
-                body: "Moved in April".into(),
-                people: vec![sam.id],
-                ..NewNote::default()
+                pages: vec![sam.id],
+                ..small("Moved in April")
             })
             .unwrap();
 
-        notebook.rename_person(sam.id, "Samantha").unwrap();
+        assert_eq!(notebook.search("willson").unwrap(), vec![moved, sam]);
+    }
 
-        assert_eq!(notebook.search("samantha").unwrap(), vec![note]);
+    #[test]
+    fn a_renamed_page_is_found_by_the_new_name() {
+        let mut notebook = empty();
+        let sam = notebook.add_note(small("Sam")).unwrap();
+        let note = notebook
+            .add_note(NewNote {
+                pages: vec![sam.id],
+                ..small("Moved in April")
+            })
+            .unwrap();
+
+        let renamed = notebook.rename_note(sam.id, "Samantha").unwrap();
+
+        assert_eq!(notebook.search("samantha").unwrap(), vec![note, renamed]);
+    }
+
+    #[test]
+    fn a_kind_search_shows_only_that_kind() {
+        let mut notebook = empty();
+        let person = notebook.find_kind("person").unwrap().unwrap();
+        let sam = notebook
+            .add_note(NewNote {
+                kind: Some(person.id),
+                ..small("Sam Lee")
+            })
+            .unwrap();
+        notebook
+            .add_note(NewNote {
+                pages: vec![sam.id],
+                ..small("Sam said hi")
+            })
+            .unwrap();
+
+        assert_eq!(
+            notebook.search_kind(person.id, "sam").unwrap(),
+            vec![sam.clone()]
+        );
+        assert_eq!(
+            notebook.search_kind(person.id, "").unwrap(),
+            vec![sam.clone()]
+        );
+        assert!(notebook.search_kind(person.id, "said").unwrap().is_empty());
+        assert!(notebook.search_kind(person.id, "piano").unwrap().is_empty());
     }
 }
