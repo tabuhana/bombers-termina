@@ -19,6 +19,15 @@ pub struct Link {
     pub order: Id,
 }
 
+/// Two sections linked as equals.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tie {
+    pub id: Id,
+    /// The smaller id of the two.
+    pub one: Id,
+    pub other: Id,
+}
+
 /// One entry of the history: a record as a change left it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
@@ -34,6 +43,18 @@ pub struct Change {
     pub version: Version,
 }
 
+/// What a command that changed something did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Did {
+    Write,
+    Delete,
+    Move,
+    Edit,
+    Undo,
+    Link,
+    Unlink,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What {
     Made,
@@ -45,6 +66,7 @@ pub enum What {
 pub enum Version {
     Thing(Thing),
     Link(Link),
+    Tie(Tie),
 }
 
 impl Version {
@@ -52,6 +74,7 @@ impl Version {
         match self {
             Version::Thing(thing) => thing.id,
             Version::Link(link) => link.id,
+            Version::Tie(tie) => tie.id,
         }
     }
 }

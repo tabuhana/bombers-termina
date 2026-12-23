@@ -4,7 +4,8 @@ use std::time::SystemTime;
 use crate::ids::{told_apart, typed_as};
 use crate::names::key;
 use crate::path::called;
-use crate::{Error, Id, Link, Result, Things};
+use crate::undo::Done;
+use crate::{Did, Error, Id, Link, Result, Things};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Deleted {
@@ -26,6 +27,12 @@ pub enum Deleted {
         /// An empty path is the top.
         still: Vec<Vec<String>>,
     },
+    /// The link between sections, taken away.
+    Unlinked {
+        paths: Vec<Vec<String>>,
+        /// How many pieces they still share.
+        shared: usize,
+    },
 }
 
 // What the words of a delete or a move point at.
@@ -37,17 +44,24 @@ pub(crate) struct Target {
 
 impl Things {
     /// Takes a thing out of the place named; what the top then can't reach is gone.
+    /// With `+` between paths, takes the link between them away.
     pub fn delete(&mut self, words: &[String], recursive: bool, at: SystemTime) -> Result<Deleted> {
-        self.save(|things| things.delete_in_turn(words, recursive, at))
+        self.save(|things| {
+            if words.iter().any(|word| word == "+") {
+                return things.unlink(words, at);
+            }
+            let target = things.target(words, recursive)?;
+            let done = Done::of(Did::Delete, target.link.below);
+            Ok((things.delete_in_turn(target, recursive, at)?, done))
+        })
     }
 
     fn delete_in_turn(
         &mut self,
-        words: &[String],
+        Target { link, place }: Target,
         recursive: bool,
         at: SystemTime,
     ) -> Result<Deleted> {
-        let Target { link, place } = self.target(words, recursive)?;
         let thing = link.below;
         let name = self.text(thing)?;
         let tree = self.tree(thing)?;
@@ -180,18 +194,14 @@ impl Things {
             return Err(Error::Empty);
         };
         let (above, place) = self.exact(earlier)?;
-        let mut pieces = Vec::new();
-        if !section {
-            for id in self.below(above)? {
-                if typed_as(id, last) && self.is_piece(id)? {
-                    pieces.push(id);
-                }
-            }
-        }
-        let found = match pieces[..] {
-            [] => self.section_in(above, &key(last))?,
-            [id] => Some(id),
-            _ => return Err(Error::Alike(self.alike(&pieces)?)),
+        let piece = if section {
+            None
+        } else {
+            self.with_id(above, last)?
+        };
+        let found = match piece {
+            Some(id) => Some(id),
+            None => self.section_in(above, &key(last))?,
         };
         let Some(thing) = found else {
             if !section {
@@ -215,6 +225,25 @@ impl Things {
         Ok(Target { link, place })
     }
 
+    // The piece in a place that an id names.
+    pub(crate) fn with_id(&self, above: Option<Id>, typed: &str) -> Result<Option<Id>> {
+        // No id has a space or a mark, so a sentence reads nothing.
+        if !typed.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Ok(None);
+        }
+        let mut pieces = Vec::new();
+        for id in self.below(above)? {
+            if typed_as(id, typed) && self.is_piece(id)? {
+                pieces.push(id);
+            }
+        }
+        match pieces[..] {
+            [] => Ok(None),
+            [id] => Ok(Some(id)),
+            _ => Err(Error::Alike(self.alike(&pieces)?)),
+        }
+    }
+
     fn alike(&self, pieces: &[Id]) -> Result<String> {
         let mut lines = String::new();
         for (id, &piece) in told_apart(pieces).iter().zip(pieces) {
@@ -235,6 +264,15 @@ impl Things {
             above = Some(id);
         }
         Ok((above, path))
+    }
+
+    // The section a whole path names, if it names one.
+    pub(crate) fn section_at(&self, steps: &[String]) -> Result<Option<(Id, Vec<String>)>> {
+        match self.exact(steps) {
+            Ok((above, path)) => Ok(above.map(|id| (id, path))),
+            Err(Error::Nothing(_)) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     // The section a name means in a place: one that holds things before an empty one.
@@ -283,38 +321,8 @@ fn nothing(mut path: Vec<String>, step: &str) -> Error {
 mod tests {
     use std::time::SystemTime;
 
+    use crate::testing::{filled, named, owned, saved};
     use crate::{Id, Things, Version, What};
-
-    fn owned(words: &[&str]) -> Vec<String> {
-        words.iter().map(|word| word.to_string()).collect()
-    }
-
-    fn filled(lines: &[&[&str]]) -> Things {
-        let mut things = Things::in_memory().unwrap();
-        for words in lines {
-            things.write(&owned(words), SystemTime::now()).unwrap();
-        }
-        things
-    }
-
-    // Every row but the history's.
-    fn saved(things: &Things) -> Vec<String> {
-        [
-            "SELECT quote(id) || quote(value) || name || written FROM things ORDER BY id",
-            "SELECT quote(id) || quote(above) || quote(below) || quote(place) FROM links ORDER BY id",
-            "SELECT word || quote(thing) FROM words ORDER BY word, thing",
-        ]
-        .iter()
-        .flat_map(|sql| {
-            let mut statement = things.db.prepare(sql).unwrap();
-            statement
-                .query_map([], |row| row.get(0))
-                .unwrap()
-                .collect::<rusqlite::Result<Vec<String>>>()
-                .unwrap()
-        })
-        .collect()
-    }
 
     fn words(things: &Things) -> Vec<String> {
         let mut statement = things
@@ -326,12 +334,6 @@ mod tests {
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap()
-    }
-
-    fn named(things: &Things, name: &str) -> Id {
-        things
-            .ids("SELECT id FROM things WHERE name = ?1", [name])
-            .unwrap()[0]
     }
 
     fn links_of(things: &Things, ids: &[Id]) -> Vec<Id> {

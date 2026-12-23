@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::{Things, Written};
+use crate::{Error, Things, Written};
 
 const WRITES: u64 = 1_000_000;
 const BATCH: u64 = 10_000;
@@ -40,22 +40,30 @@ fn fill(things: &mut Things, start: SystemTime) {
     let mut at = start;
     for batch in 0..WRITES / BATCH {
         let turn = things.save(|things| {
+            let mut done = Err(Error::Empty);
             for i in 0..BATCH {
                 let n = batch * BATCH + i;
                 at += APART;
                 let [area, topic, part] = place(n / 3);
                 let words = [area, topic, part, value(n)];
-                things.write_in_turn(&words, at)?;
-                // Every so often a whole part is hung on a second area too.
+                done = Ok(things.write_in_turn(&words, at)?.1);
+                // Every so often two parts of two areas are linked.
                 if n % 5_000 == 4_999 {
                     let [area, topic, part, _] = words;
                     let other = format!("area{}", (n / 3 + 1) % 8);
-                    // Refused when that area was already given a part of this name.
-                    let words = [area, topic, "+".to_string(), other, part];
-                    let _ = things.write_in_turn(&words, at);
+                    let words = [
+                        area,
+                        topic.clone(),
+                        part.clone(),
+                        "+".to_string(),
+                        other,
+                        topic,
+                        part,
+                    ];
+                    things.write_in_turn(&words, at)?;
                 }
             }
-            Ok(())
+            Ok(((), done?))
         });
         turn.unwrap();
     }
@@ -76,11 +84,12 @@ fn pay(things: &mut Things, start: SystemTime) -> SystemTime {
     let mut at = start;
     for batch in 0..PAYMENTS / BATCH {
         let turn = things.save(|things| {
+            let mut done = Err(Error::Empty);
             for i in 0..BATCH {
                 at += APART;
-                things.write_in_turn(&payment(batch * BATCH + i), at)?;
+                done = Ok(things.write_in_turn(&payment(batch * BATCH + i), at)?.1);
             }
-            Ok(())
+            Ok(((), done?))
         });
         turn.unwrap();
     }
@@ -101,6 +110,11 @@ fn a_million_things() {
     let path = dir.path().join("termina.db");
     let now = SystemTime::now();
     let mut things = Things::open(&path).unwrap();
+    // Only for the filling: what is measured runs as `bnb` does.
+    things
+        .db
+        .execute_batch("PRAGMA synchronous = OFF; PRAGMA cache_size = -1000000;")
+        .unwrap();
     timed("filling", || {
         let paid = pay(&mut things, now - APART * ((WRITES + PAYMENTS) as u32 + 1));
         fill(&mut things, paid);
@@ -115,9 +129,16 @@ fn a_million_things() {
     println!("the file: {} MB", size / 1_000_000);
 
     let mut things = Things::open(&path).unwrap();
-    timed("one write", || {
+    let one = timed("one write", || {
         let words = owned(&["area1", "topic2", "part3", "one more"]);
         things.write(&words, SystemTime::now()).unwrap()
+    });
+    let Written::Added { id: Some(one), .. } = one else {
+        panic!("a value has an id");
+    };
+    timed("an edit", || {
+        let words = owned(&["area1", "topic2", "part3", &one, "reworded"]);
+        things.edit(&words, SystemTime::now()).unwrap()
     });
     timed("view of a small place", || {
         things.view(&owned(&["gym"])).unwrap()
@@ -166,4 +187,30 @@ fn a_million_things() {
         things.search("amount 12345").unwrap()
     });
     println!("  {} found", paid.len());
+    let turn = things.save(|things| {
+        let mut done = Err(Error::Empty);
+        for n in 0..1_000 {
+            let words = owned(&["hub", "+", "spoke", &format!("shared {n}")]);
+            done = Ok(things.write_in_turn(&words, SystemTime::now())?.1);
+        }
+        Ok(((), done?))
+    });
+    turn.unwrap();
+    timed("a link", || {
+        let words = owned(&["hub", "+", "spoke"]);
+        things.write(&words, SystemTime::now()).unwrap()
+    });
+    timed("view of a place with 1,000 shared pieces", || {
+        things.view(&owned(&["hub"])).unwrap()
+    });
+    timed("renaming an area", || {
+        let words = owned(&["area2", "storehouse"]);
+        things.edit(&words, SystemTime::now()).unwrap()
+    });
+    timed("deleting an area", || {
+        let words = owned(&["area3"]);
+        things.delete(&words, true, SystemTime::now()).unwrap()
+    });
+    let undone = timed("undoing that", || things.undo(SystemTime::now()).unwrap());
+    assert!(undone.is_some());
 }

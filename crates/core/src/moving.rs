@@ -4,7 +4,8 @@ use std::time::SystemTime;
 use crate::delete::Target;
 use crate::names::key;
 use crate::things::Place;
-use crate::{Error, Id, Link, Result, Things};
+use crate::undo::Done;
+use crate::{Did, Error, Id, Link, Result, Things, Tie};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Moved {
@@ -25,7 +26,7 @@ impl Things {
         self.save(|things| things.move_in_turn(words, at))
     }
 
-    fn move_in_turn(&mut self, words: &[String], at: SystemTime) -> Result<Moved> {
+    fn move_in_turn(&mut self, words: &[String], at: SystemTime) -> Result<(Moved, Done)> {
         let parts: Vec<&[String]> = words.split(|word| word == "to").collect();
         let [what, to] = parts[..] else {
             return Err(Error::Move);
@@ -64,25 +65,17 @@ impl Things {
         if self.above(thing)?.contains(&above) {
             self.remove_link(link, at)?;
         } else {
-            let mut same = None;
             // Sets have no name.
-            if !moved.is_set() {
-                for other in self.named(above, &key(&moved.value))? {
-                    // The top has one thing per name, so there even a piece counts.
-                    if above.is_none() || !self.is_piece(other)? {
-                        same = Some(other);
-                        break;
-                    }
-                }
-            }
+            let same = match moved.is_set() {
+                true => None,
+                false => self.namesake(thing, above, &key(&moved.value))?,
+            };
             match same {
-                Some(other) if !self.is_piece(thing)? => {
+                Some(other) if self.joins(thing, above, &value)? => {
                     self.remove_link(link, at)?;
                     result = self.join(thing, other, at)?;
                     joined = Some(self.value(result)?);
                 }
-                // A piece can't be joined, nor be a second of its name at the top.
-                Some(_) if above.is_none() => return Err(Error::There(value)),
                 _ => {
                     let order = self.new_id(at)?;
                     self.change_link(
@@ -96,13 +89,54 @@ impl Things {
                 }
             }
         }
-        Ok(Moved {
+        let moved = Moved {
             path,
             id: self.shown(result)?,
             value,
             joined,
             new: new.into_iter().map(|(_, name)| name).collect(),
-        })
+        };
+        Ok((moved, Done::of(Did::Move, thing)))
+    }
+
+    // What else in a place has a thing's name. The top has one thing per name,
+    // so there even a piece counts.
+    fn namesake(&self, thing: Id, above: Option<Id>, key: &str) -> Result<Option<Id>> {
+        for other in self.named(above, key)? {
+            if other != thing && (above.is_none() || !self.is_piece(other)?) {
+                return Ok(Some(other));
+            }
+        }
+        Ok(None)
+    }
+
+    // Whether a thing becomes one with its namesake, or stays a second of the name.
+    fn joins(&self, thing: Id, above: Option<Id>, value: &str) -> Result<bool> {
+        if !self.is_piece(thing)? {
+            return Ok(true);
+        }
+        // A piece can't be joined, nor be a second of its name at the top.
+        match above {
+            None => Err(Error::There(value.to_string())),
+            Some(_) => Ok(false),
+        }
+    }
+
+    // Joins a renamed thing with its namesakes wherever it hangs. Gives what it is now.
+    pub(crate) fn join_namesakes(&mut self, thing: Id, value: &str, at: SystemTime) -> Result<Id> {
+        let key = key(value);
+        let mut result = thing;
+        'look: loop {
+            for above in self.above(result)? {
+                if let Some(other) = self.namesake(result, above, &key)?
+                    && self.joins(result, above, value)?
+                {
+                    result = self.join(result, other, at)?;
+                    continue 'look;
+                }
+            }
+            return Ok(result);
+        }
     }
 
     // Makes two sections one, and those of a same name under them. Gives what
@@ -170,6 +204,13 @@ impl Things {
                         },
                         at,
                     )?;
+                }
+            }
+            for tie in self.ties_of(one)? {
+                let partner = tie.across(one);
+                // Any other tie goes with `one`.
+                if partner != other && self.tie_between(other, partner)?.is_none() {
+                    self.change_tie(Tie::new(tie.id, other, partner), at)?;
                 }
             }
             self.remove_thing(one, at)?;

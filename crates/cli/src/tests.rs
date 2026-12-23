@@ -1,6 +1,9 @@
 mod delete;
 mod details;
+mod editing;
+mod linking;
 mod moving;
+mod undo;
 
 use std::time::{Duration, SystemTime};
 
@@ -59,6 +62,21 @@ impl Session {
             })
             .collect()
     }
+}
+
+// `programming > video editing > programming`, with x in it. No command hangs a
+// section, so this is one in two places that then joins the one it is inside.
+fn looped() -> (Session, String) {
+    let mut session = Session::new();
+    let ids = session.write(&[
+        &["programming", "video editing", "x"],
+        &["again"],
+        &["programming", "video editing", "+", "again"],
+        &["again", "y"],
+        &["edit", "again", "programming"],
+    ]);
+    session.write(&[&["delete", "programming", &ids[3]]]);
+    (session, ids[0].clone())
 }
 
 // The id printed before a value: what comes before the first two spaces.
@@ -182,48 +200,45 @@ fn plus_writes_one_thing_in_two_places() {
     );
     assert_eq!(
         session.say(&["view", "biology"]),
-        format!("science > biology\n  {x}  x  + hobbies > gardening\n")
+        format!("science > biology\n  linked: hobbies > gardening\n    {x}  x\n")
     );
     assert_eq!(session.say(&["timeline"]).matches("  x\n").count(), 1);
 }
 
 #[test]
-fn plus_hangs_an_existing_place_on_the_others() {
+fn plus_never_hangs_a_section_and_says_how_to_link_it() {
     let mut session = Session::new();
     session.write(&[&["learning", "programming", "rust"]]);
 
     assert_eq!(
         session.say(&["learning", "+", "jobs", "programming"]),
-        "learning · jobs\n  programming\nNew: jobs\n"
+        "error: programming is a section in learning; to link it: bnb jobs + learning programming\n"
     );
-    session.write(&[&["jobs", "programming", "apply"]]);
+    assert_eq!(session.say(&["view"]), "learning\n");
     assert_eq!(
-        session.say(&["get", "learning", "programming"]),
-        "rust\napply\n"
+        session.say(&["jobs", "+", "learning", "programming"]),
+        "Linked jobs and learning > programming\nNew: jobs\n"
     );
 }
 
 #[test]
-fn plus_hangs_a_thing_at_the_top_somewhere_else_too() {
+fn plus_links_a_section_at_the_top() {
     let mut session = Session::new();
-    let ids = session.write(&[&["programming", "rust", "Owns its data."]]);
+    session.write(&[&["programming", "rust", "Owns its data."]]);
 
     assert_eq!(
         session.say(&["jobs", "+", "programming"]),
-        "jobs\n  programming\nNew: jobs\n"
+        "Linked jobs and programming\nNew: jobs\n"
     );
     assert_eq!(
         session.say(&["view", "jobs"]),
-        format!(
-            "jobs\n  programming\n    rust\n      {}  Owns its data.\n",
-            ids[0]
-        )
+        "jobs\n  linked: programming\n"
     );
     assert_eq!(session.say(&["view"]), "programming\njobs\n");
 }
 
 #[test]
-fn plus_refuses_two_different_places_and_writes_nothing() {
+fn plus_links_three_places_when_the_last_is_a_section() {
     let mut session = Session::new();
     session.write(&[
         &["programming", "projects", "a"],
@@ -232,21 +247,18 @@ fn plus_refuses_two_different_places_and_writes_nothing() {
 
     assert_eq!(
         session.say(&["programming", "+", "new", "+", "design", "projects"]),
-        "error: programming and design each have their own projects\n"
+        "Linked programming, new and design > projects\nNew: new\n"
     );
-    assert_eq!(session.say(&["view"]), "programming\ndesign\n");
+    assert_eq!(session.say(&["view"]), "programming\ndesign\nnew\n");
 }
 
 #[test]
 fn plus_says_when_it_already_hangs_everywhere() {
     let mut session = Session::new();
-    session.write(&[
-        &["learning", "programming", "rust"],
-        &["learning", "+", "jobs", "programming"],
-    ]);
+    let ids = session.write(&[&["learning", "+", "jobs", "programming"]]);
 
     assert_eq!(
-        session.say(&["learning", "+", "jobs", "programming"]),
+        session.say(&["learning", "+", "jobs", &ids[0]]),
         "programming is already there; to look at it: bnb view programming\n"
     );
 }
@@ -382,28 +394,23 @@ fn view_says_where_else_a_thing_hangs() {
     assert_eq!(
         session.say(&["view", "biology"]),
         format!(
-            "biology\n  {}  Plants make sugar out of sunlight.  + gardening\n",
+            "biology\n  linked: gardening\n    {}  Plants make sugar out of sunlight.\n",
             ids[0]
         )
     );
     assert_eq!(
         session.say(&["view", "gardening", "plants make sugar out of sunlight"]),
-        "gardening > Plants make sugar out of sunlight.  + biology\n"
+        "gardening > Plants make sugar out of sunlight.\n"
     );
 }
 
 #[test]
 fn a_loop_is_not_opened_again() {
-    let mut session = Session::new();
-    let ids = session.write(&[
-        &["programming", "video editing", "x"],
-        &["programming", "video editing", "+", "programming"],
-    ]);
-    let x = &ids[0];
+    let (mut session, x) = looped();
 
     assert_eq!(
         session.say(&["view", "programming"]),
-        format!("programming  + video editing\n  video editing\n    {x}  x\n    programming …\n")
+        format!("programming\n  video editing\n    {x}  x\n    programming …\n")
     );
     assert_eq!(
         session.say(&["view", "video", "x"]),

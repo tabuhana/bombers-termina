@@ -3,6 +3,7 @@
 mod db;
 mod delete;
 mod edit;
+mod editing;
 mod error;
 mod history;
 mod ids;
@@ -14,18 +15,24 @@ mod names;
 mod path;
 mod search;
 mod sets;
+#[cfg(test)]
+mod testing;
 mod things;
+mod ties;
 mod timeline;
+mod undo;
 mod view;
 mod watch;
 
 pub use db::Things;
 pub use delete::Deleted;
-pub use error::{Error, Result, counted};
-pub use model::{Change, Id, Link, Thing, Version, What};
+pub use editing::Edited;
+pub use error::{Error, Result, counted, listed};
+pub use model::{Change, Did, Id, Link, Thing, Tie, Version, What};
 pub use moving::Moved;
-pub use names::handle;
+pub use names::{handle, typed};
 pub use things::Written;
 pub use timeline::{Entry, Timeline};
-pub use view::{Line, Tree};
+pub use undo::Undone;
+pub use view::{Line, Shown, Tree};
 pub use watch::{Watch, watch};

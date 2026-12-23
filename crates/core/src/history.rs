@@ -3,7 +3,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use rusqlite::{Params, Row};
 
 use crate::db::{id, optional_id};
-use crate::{Change, Id, Link, Result, Thing, Things, Version, What};
+use crate::{Change, Id, Link, Result, Thing, Things, Tie, Version, What};
 
 impl Things {
     /// Which file this is: every change made in it carries this.
@@ -19,7 +19,7 @@ impl Things {
     /// Every change after the one with this number, in order.
     pub fn changes_since(&self, number: u64) -> Result<Vec<Change>> {
         self.changes(
-            "SELECT number, turn, at, device, what, record, value, written, above, below, place
+            "SELECT number, turn, at, device, what, record, value, written, above, below, place, one, other
              FROM changes WHERE number > ?1 ORDER BY number",
             [i64::try_from(number).unwrap_or(i64::MAX)],
         )
@@ -28,10 +28,32 @@ impl Things {
     /// Every change to one thing or link, oldest first.
     pub fn history_of(&self, record: Id) -> Result<Vec<Change>> {
         self.changes(
-            "SELECT number, turn, at, device, what, record, value, written, above, below, place
+            "SELECT number, turn, at, device, what, record, value, written, above, below, place, one, other
              FROM changes WHERE record = ?1 ORDER BY number",
             [record.to_bytes()],
         )
+    }
+
+    // One turn's changes, the last first. They end where the next turn starts.
+    pub(crate) fn turn_backwards(&self, turn: i64) -> Result<Vec<Change>> {
+        self.changes(
+            "SELECT number, turn, at, device, what, record, value, written, above, below, place, one, other
+             FROM changes
+             WHERE number >= ?1 AND turn = ?1 AND number < ifnull(
+                 (SELECT min(number) FROM turns WHERE number > ?1), 9223372036854775807)
+             ORDER BY number DESC",
+            [turn],
+        )
+    }
+
+    // A record as it was before the change with this number.
+    pub(crate) fn version_before(&self, record: Id, number: u64) -> Result<Version> {
+        let mut statement = self.db.prepare_cached(
+            "SELECT number, turn, at, device, what, record, value, written, above, below, place, one, other
+             FROM changes WHERE record = ?1 AND number < ?2 ORDER BY number DESC LIMIT 1",
+        )?;
+        let before = statement.query_row((record.to_bytes(), number as i64), change)?;
+        Ok(before.version)
     }
 
     fn changes(&self, sql: &str, params: impl Params) -> Result<Vec<Change>> {
@@ -45,14 +67,19 @@ impl Things {
 
 fn change(row: &Row) -> rusqlite::Result<Change> {
     let record = id(row, 5)?;
-    // Only a thing has a value.
-    let version = match row.get::<_, Option<String>>(6)? {
-        Some(value) => Version::Thing(Thing {
+    // Only a thing has a value, and only a tie has `one`.
+    let version = match (row.get::<_, Option<String>>(6)?, optional_id(row, 11)?) {
+        (Some(value), _) => Version::Thing(Thing {
             id: record,
             value,
             written: row.get(7)?,
         }),
-        None => Version::Link(Link {
+        (None, Some(one)) => Version::Tie(Tie {
+            id: record,
+            one,
+            other: id(row, 12)?,
+        }),
+        (None, None) => Version::Link(Link {
             id: record,
             above: optional_id(row, 8)?,
             below: id(row, 9)?,
@@ -93,6 +120,7 @@ mod tests {
                 let name = match change.version {
                     Version::Thing(thing) => thing.value,
                     Version::Link(_) => "link".to_string(),
+                    Version::Tie(_) => "tie".to_string(),
                 };
                 (change.what, name)
             })

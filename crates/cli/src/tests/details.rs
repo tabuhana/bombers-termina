@@ -40,7 +40,7 @@ fn a_set_is_saved_as_things_under_an_empty_written_one() {
         .into_iter()
         .filter_map(|change| match change.version {
             Version::Thing(thing) => Some((thing.value, thing.written)),
-            Version::Link(_) => None,
+            Version::Link(_) | Version::Tie(_) => None,
         })
         .collect();
 
@@ -95,7 +95,7 @@ fn plus_hangs_one_set_in_every_place() {
     );
     assert_eq!(
         session.say(&["view", "log"]),
-        format!("log\n  {id}  reps 12  + workout > bench\n")
+        format!("log\n  linked: workout > bench\n    {id}  reps 12\n")
     );
 }
 

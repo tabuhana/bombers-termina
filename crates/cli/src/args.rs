@@ -8,7 +8,8 @@ use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand, V
     version,
     arg_required_else_help = true,
     disable_help_subcommand = true,
-    after_help = "Use \"bnb <command> --help\" for more about a command."
+    after_help = "A + between paths writes in both, or links two sections: bnb biology + gardening\n\n\
+                  Use \"bnb <command> --help\" for more about a command."
 )]
 pub struct Args {
     #[command(subcommand)]
@@ -36,7 +37,7 @@ pub enum Command {
         #[arg(long)]
         all: bool,
     },
-    /// Take a thing out of a place
+    /// Take a thing out of a place, or a link away: bnb delete biology + gardening
     Delete {
         #[arg(required = true)]
         path: Vec<String>,
@@ -46,6 +47,14 @@ pub enum Command {
     },
     /// Move a thing: what, then "to", then where
     Move { words: Vec<String> },
+    /// Reword or rename: what, then the new text
+    Edit {
+        // The new text may start with a dash.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        words: Vec<String>,
+    },
+    /// Take back the last change
+    Undo,
     /// Set up Tab completion for your shell (once)
     Completion { shell: Shell },
     #[command(external_subcommand)]

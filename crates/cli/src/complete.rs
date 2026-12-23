@@ -7,13 +7,15 @@ use termina_core::{Things, handle};
 use crate::args::Shell;
 use crate::file;
 
-const COMMANDS: [&str; 7] = [
+const COMMANDS: [&str; 9] = [
     "view",
     "get",
     "search",
     "timeline",
     "delete",
     "move",
+    "edit",
+    "undo",
     "completion",
 ];
 
@@ -75,13 +77,21 @@ fn offered(things: &Things, before: &[String], typed: &str) -> termina_core::Res
             None
         }
         Some("search") => None,
+        // A `+` starts again from the top.
         Some("delete") => {
             let path: Vec<String> = before[1..]
+                .split(|word| word == "+")
+                .next_back()
+                .unwrap_or_default()
                 .iter()
                 .filter(|word| *word != "-r" && *word != "--recursive")
                 .cloned()
                 .collect();
             words.extend(handles(&things.next_sections(&path)?));
+            None
+        }
+        Some("edit") => {
+            words.extend(handles(&things.next_sections(&before[1..])?));
             None
         }
         // After `to` the path starts again from the top.
@@ -174,6 +184,8 @@ mod tests {
                 "timeline",
                 "delete",
                 "move",
+                "edit",
+                "undo",
                 "completion",
                 "workout",
                 "biology"
@@ -219,6 +231,15 @@ mod tests {
         assert_eq!(offers(&["move", "biology", "to"], ""), ["workout"]);
         assert_eq!(offers(&["move", "x", "to", "workout"], "mon"), ["monday"]);
         assert!(offers(&["delete", "nowhere"], "").is_empty());
+        assert_eq!(offers(&["delete", "workout", "+"], ""), ["workout"]);
+        assert_eq!(offers(&["delete", "x", "+", "workout"], "mon"), ["monday"]);
+    }
+
+    #[test]
+    fn edit_offers_what_move_does() {
+        assert_eq!(offers(&["edit"], ""), offers(&["move"], ""));
+        assert_eq!(offers(&["edit", "workout"], "mon"), ["monday"]);
+        assert!(offers(&["edit", "nowhere"], "").is_empty());
     }
 
     fn line(words: &[&str]) -> impl Iterator<Item = OsString> {

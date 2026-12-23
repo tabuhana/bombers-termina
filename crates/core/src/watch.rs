@@ -91,7 +91,7 @@ fn tell(
             break;
         }
         // The file can change before the save in it can be seen; a turn waits that out.
-        match things.save(|things| things.changes_since(since)) {
+        match things.settled(|things| things.changes_since(since)) {
             Ok(changes) => {
                 if let Some(last) = changes.last() {
                     since = last.number;

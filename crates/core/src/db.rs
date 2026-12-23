@@ -5,9 +5,30 @@ use std::time::{Duration, Instant, SystemTime};
 use rusqlite::{Connection, Params, Row, Transaction, TransactionBehavior};
 use ulid::Generator;
 
+use crate::undo::Done;
 use crate::{Error, Id, Link, Result, Thing};
 
-const FORMAT: i64 = 1;
+const FORMAT: i64 = 3;
+// What format 2 added to a format 1 file.
+const TURNS: &str = "CREATE TABLE turns (
+    number INTEGER PRIMARY KEY,
+    did INTEGER NOT NULL,
+    thing BLOB NOT NULL,
+    undoes INTEGER
+) STRICT";
+// What format 3 added, as schema.sql has it.
+const TIES: &str = "
+    CREATE TABLE ties (
+        id BLOB PRIMARY KEY,
+        one BLOB NOT NULL REFERENCES things,
+        other BLOB NOT NULL REFERENCES things,
+        CHECK (one < other)
+    ) STRICT, WITHOUT ROWID;
+    CREATE UNIQUE INDEX ties_one ON ties (one, other);
+    CREATE UNIQUE INDEX ties_other ON ties (other, one);
+    ALTER TABLE changes ADD COLUMN one BLOB;
+    ALTER TABLE changes ADD COLUMN other BLOB;
+";
 // How long a program waits for its turn to save.
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -33,7 +54,7 @@ impl Things {
     fn on(db: Connection) -> Result<Self> {
         db.busy_timeout(WAIT)?;
         // Room for every statement, so that none is prepared twice.
-        db.set_prepared_statement_cache_capacity(32);
+        db.set_prepared_statement_cache_capacity(48);
         // SQLite refuses some first steps at once, without waiting, when others are at them.
         let started = Instant::now();
         loop {
@@ -56,7 +77,24 @@ impl Things {
     }
 
     /// One write's turn: others wait for theirs, and all of it is saved or none.
-    pub(crate) fn save<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+    /// The work has to say what it did, which `undo` goes by.
+    pub(crate) fn save<T>(
+        &mut self,
+        work: impl FnOnce(&mut Self) -> Result<(T, Done)>,
+    ) -> Result<T> {
+        self.hold(|things| {
+            let (saved, done) = work(things)?;
+            things.keep(&done)?;
+            Ok(saved)
+        })
+    }
+
+    /// Looks while nobody is saving.
+    pub(crate) fn settled<T>(&mut self, look: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
+        self.hold(|things| look(things))
+    }
+
+    fn hold<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         self.db.execute_batch("BEGIN IMMEDIATE")?;
         let done = self.in_turn(work);
         if done.is_err() && !self.db.is_autocommit() {
@@ -182,10 +220,11 @@ impl Things {
         Ok(statement.exists([id.to_bytes()])?)
     }
 
-    // A piece was written, and is a set or holds nothing; else it is a section.
+    // A piece was written, and is a set, or holds nothing and is linked to
+    // nothing; else it is a section.
     pub(crate) fn is_piece(&self, id: Id) -> Result<bool> {
         let thing = self.thing(id)?;
-        Ok(thing.written && (thing.is_set() || !self.holds(id)?))
+        Ok(thing.written && (thing.is_set() || !self.holds(id)? && self.ties_of(id)?.is_empty()))
     }
 }
 
@@ -205,17 +244,26 @@ fn prepare(db: &Connection) -> Result<()> {
     }
     db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
     db.execute_batch("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;")?;
-    if format()? == 0 {
+    if format()? < FORMAT {
         let turn = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
         // Another program may have made the tables while this one waited.
-        if format()? == 0 {
-            db.execute_batch(include_str!("schema.sql"))?;
-            db.execute(
-                "INSERT INTO meta (name, value) VALUES ('device', ?1)",
-                [Id::new().to_bytes()],
-            )?;
-            db.pragma_update(None, "user_version", FORMAT)?;
+        match format()? {
+            0 => {
+                db.execute_batch(include_str!("schema.sql"))?;
+                db.execute(
+                    "INSERT INTO meta (name, value) VALUES ('device', ?1)",
+                    [Id::new().to_bytes()],
+                )?;
+            }
+            old @ (1 | 2) => {
+                if old == 1 {
+                    db.execute_batch(TURNS)?;
+                }
+                db.execute_batch(TIES)?;
+            }
+            _ => return Ok(()),
         }
+        db.pragma_update(None, "user_version", FORMAT)?;
         turn.commit()?;
     }
     Ok(())
@@ -224,10 +272,7 @@ fn prepare(db: &Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn owned(words: &[&str]) -> Vec<String> {
-        words.iter().map(|word| word.to_string()).collect()
-    }
+    use crate::testing::{owned, saved};
 
     fn two(folder: &Path) -> (Things, Things) {
         let file = folder.join("termina.db");
@@ -239,7 +284,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("termina.db");
         let things = Things::open(&file).unwrap();
-        things.db.pragma_update(None, "user_version", 2).unwrap();
+        things
+            .db
+            .pragma_update(None, "user_version", FORMAT + 1)
+            .unwrap();
         drop(things);
 
         assert!(matches!(Things::open(&file), Err(Error::NewerFile)));
@@ -252,7 +300,7 @@ mod tests {
         waiter.db.busy_timeout(Duration::from_millis(50)).unwrap();
 
         let error = holder
-            .save(|_| Ok(waiter.write(&owned(&["a", "x"]), SystemTime::now())))
+            .settled(|_| Ok(waiter.write(&owned(&["a", "x"]), SystemTime::now())))
             .unwrap()
             .unwrap_err();
 
@@ -282,5 +330,152 @@ mod tests {
             .unwrap();
 
         assert_eq!(reader.below(None).unwrap().len(), 2);
+    }
+
+    // The tables as format 1 made them, with `garden > roses` in them.
+    const FORMAT_1: &str = "
+        CREATE TABLE meta (name TEXT PRIMARY KEY, value ANY NOT NULL) STRICT, WITHOUT ROWID;
+        CREATE TABLE things (
+            id BLOB PRIMARY KEY,
+            value TEXT NOT NULL,
+            name TEXT NOT NULL,
+            written INTEGER NOT NULL
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX things_named ON things (name);
+        CREATE INDEX things_written ON things (id) WHERE written;
+        CREATE TABLE links (
+            id BLOB PRIMARY KEY,
+            above BLOB REFERENCES things,
+            below BLOB NOT NULL REFERENCES things,
+            name TEXT NOT NULL,
+            place BLOB NOT NULL
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX links_under ON links (above, place, below);
+        CREATE INDEX links_named ON links (above, name, below);
+        CREATE INDEX links_over ON links (below, id, above);
+        CREATE TABLE words (
+            word TEXT,
+            thing BLOB REFERENCES things,
+            PRIMARY KEY (word, thing)
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX words_of ON words (thing);
+        CREATE TABLE changes (
+            number INTEGER PRIMARY KEY,
+            turn INTEGER NOT NULL,
+            at INTEGER NOT NULL,
+            device BLOB NOT NULL,
+            what INTEGER NOT NULL CHECK (what BETWEEN 0 AND 2),
+            record BLOB NOT NULL,
+            value TEXT,
+            written INTEGER,
+            above BLOB,
+            below BLOB,
+            place BLOB
+        ) STRICT;
+        CREATE INDEX changes_of ON changes (record);
+        INSERT INTO meta VALUES ('device', x'000000000000000000000000000000ff');
+        INSERT INTO things VALUES
+            (x'00000000000000000000000000000001', 'garden', 'garden', 0),
+            (x'00000000000000000000000000000002', 'roses', 'roses', 1);
+        INSERT INTO links VALUES
+            (x'00000000000000000000000000000003', NULL,
+             x'00000000000000000000000000000001', 'garden',
+             x'00000000000000000000000000000003'),
+            (x'00000000000000000000000000000004', x'00000000000000000000000000000001',
+             x'00000000000000000000000000000002', 'roses',
+             x'00000000000000000000000000000004');
+        INSERT INTO words VALUES
+            ('garden', x'00000000000000000000000000000001'),
+            ('roses', x'00000000000000000000000000000002');
+        INSERT INTO changes
+            (turn, at, device, what, record, value, written, above, below, place)
+        VALUES
+            (1, 0, x'000000000000000000000000000000ff', 0,
+             x'00000000000000000000000000000001', 'garden', 0, NULL, NULL, NULL),
+            (1, 0, x'000000000000000000000000000000ff', 0,
+             x'00000000000000000000000000000003', NULL, NULL, NULL,
+             x'00000000000000000000000000000001', x'00000000000000000000000000000003'),
+            (1, 0, x'000000000000000000000000000000ff', 0,
+             x'00000000000000000000000000000002', 'roses', 1, NULL, NULL, NULL),
+            (1, 0, x'000000000000000000000000000000ff', 0,
+             x'00000000000000000000000000000004', NULL, NULL,
+             x'00000000000000000000000000000001', x'00000000000000000000000000000002',
+             x'00000000000000000000000000000004');
+        PRAGMA user_version = 1;
+    ";
+
+    fn format_1(folder: &Path) -> std::path::PathBuf {
+        let file = folder.join("termina.db");
+        let db = Connection::open(&file).unwrap();
+        db.execute_batch(FORMAT_1).unwrap();
+        file
+    }
+
+    #[test]
+    fn a_format_1_file_keeps_everything_and_can_undo_from_then_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = format_1(dir.path());
+        let mut things = Things::open(&file).unwrap();
+        let format: i64 = things
+            .db
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(format, FORMAT);
+        let before = saved(&things);
+        assert_eq!(before.len(), 6);
+        assert_eq!(things.changes_since(0).unwrap().len(), 4);
+        assert!(things.undo(SystemTime::now()).unwrap().is_none());
+
+        let words = owned(&["garden", "000002", "lilies"]);
+        things.edit(&words, SystemTime::now()).unwrap();
+        assert!(things.undo(SystemTime::now()).unwrap().is_some());
+
+        assert_eq!(saved(&things), before);
+        assert!(things.undo(SystemTime::now()).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_format_2_file_keeps_everything_and_its_turns_still_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("termina.db");
+        let mut things = Things::open(&file).unwrap();
+        let now = SystemTime::now();
+        things.write(&owned(&["garden", "roses"]), now).unwrap();
+        let before = saved(&things);
+        things.write(&owned(&["kitchen", "pan"]), now).unwrap();
+        let after = saved(&things);
+        let changes = things.changes_since(0).unwrap();
+        things
+            .db
+            .execute_batch(
+                "DROP TABLE ties;
+                 ALTER TABLE changes DROP COLUMN one;
+                 ALTER TABLE changes DROP COLUMN other;
+                 PRAGMA user_version = 2;",
+            )
+            .unwrap();
+        drop(things);
+
+        let mut things = Things::open(&file).unwrap();
+        assert_eq!(saved(&things), after);
+        assert_eq!(things.changes_since(0).unwrap(), changes);
+        assert!(things.undo(now).unwrap().is_some());
+
+        assert_eq!(saved(&things), before);
+    }
+
+    #[test]
+    fn many_can_open_a_format_1_file_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = format_1(dir.path());
+
+        thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| Things::open(&file).unwrap());
+            }
+        });
+
+        let things = Things::open(&file).unwrap();
+        assert_eq!(saved(&things).len(), 6);
     }
 }

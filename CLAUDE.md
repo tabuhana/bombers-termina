@@ -19,22 +19,26 @@ learn. Build what is asked and nothing more (he called the old system bloated).
 scripts/check.sh      fmt, clippy (warnings fail), tests: the one check run
 crates/core/src/      the library. Never prints, reads keys or touches the network
   schema.sql          the tables and indexes
-  model.rs            Thing, Link, the history's types
+  model.rs            Thing, Link, Tie, the history's types
   names.rs            handle (how a name is typed), a name's key, words
   db.rs               Things: opening, taking turns, and the small reads
-  edit.rs             the only place things and links change, logging each change
+  edit.rs             the only place things, links and ties change, logging each change
+  editing.rs          the edit command
+  undo.rs             a row for each turn, and taking the last one back
   history.rs          reading the changes
   watch.rs            hearing of what any program saves
   things.rs           writing, and `+`
   sets.rs             details typed together: reading, saving and showing a set
   delete.rs           delete, and exact paths
   moving.rs           move, and joining two sections
+  ties.rs             linking two sections, and unlinking them
   ids.rs              the id a piece is shown and typed with
   path.rs             finding a path and climbing
   view.rs             the ladder, the top, get
   timeline.rs         what was written, newest first
   search.rs           words, forgiving typos
   million.rs          the ignored speed test
+  testing.rs          what core's tests share
 crates/cli/src/       the `bnb` program over core
   args.rs             the commands (clap)
   run.rs              what each command does
@@ -55,9 +59,11 @@ saves can be in `-wal`: never copy `termina.db` alone. `things.redb` and
 `notebook.redb` there are never opened.
 
 Tables (`schema.sql`): `things`, `links` (`above` NULL is the top; `place` is the
-order; `name` is what is below's, for finding a path step), `words`, `changes`,
-`meta`. `written` is false for a step made on the way. An id is a ULID's 16 bytes.
-The format number is `PRAGMA user_version`; a higher one is refused. Changing a
+order; `name` is what is below's, for finding a path step), `ties` (two sections
+linked as equals, the smaller id in `one`), `words`, `changes`,
+`turns` (one row for each turn that changed something: what it did, to what, and
+which turn an undo took back), `meta`. `written` is false for a step made on the
+way. An id is a ULID's 16 bytes. The format number is `PRAGMA user_version`; a higher one is refused. Changing a
 table: raise it and carry the old data over.
 
 A set (`reps=12 weight=60`) is a thing with an empty value and `written` true.
@@ -72,16 +78,20 @@ waits. A write is one turn (`save`): looking up and saving happen inside it, and
 error saves nothing. A command's reads share one read transaction (`read`). Neither
 nests.
 
-Only `edit.rs` changes `things` and `links`, and it logs each change in `changes`.
-All that one command did shares a `turn`. No command shows the history; it is there
-for Communion and undo. `watch` hands a program every change after a number, told by
-the file system, never polling.
+Only `edit.rs` changes `things`, `links` and `ties`, and it logs each change in `changes`.
+All that one command did shares a `turn`, and `save` makes it say what that was.
+Undo takes back the newest turn not yet taken back, whoever did it, as new changes;
+turns without a row (format 1) are out of its reach. No command shows the history;
+it is also there for Communion. `watch` hands a program every change after a number,
+told by the file system, never polling.
 
 ## Commands
 
 ```
 bnb workout monday bench reps 12              write: the last word is the value
 bnb biology + gardening "Plants make sugar."  one thing in two places
+bnb biology + gardening                       link two sections, neither inside the other
+bnb biology + gardening <id>                  a piece of gardening's, in biology too
 bnb workout monday bench reps=12 weight=60    details that belong together: one set
 bnb view [path]
 bnb get <path>                                just the data
@@ -89,12 +99,16 @@ bnb search <words>
 bnb timeline [path] [--all]                   the latest 7 days unless --all
 bnb delete <path> <id>                        one piece
 bnb delete <path> -r                          a section and everything in it
+bnb delete biology + gardening                take the link away
 bnb move <path> [id] to <path>                a piece by id, a section by name; `to top`
+bnb edit <path> <id> "new text"               a piece by id; `weight=65` for one detail
+bnb edit <path> <section> <name>              rename a section
+bnb undo                                      the last command; again goes further back
 bnb completion <shell>
 bnb -h/--help, -v/--version
 ```
 
-- A section holds something, or was made on the way; it has no id. Anything
+- A section holds something, is linked, or was made on the way; it has no id. Anything
   else is a piece, shown with the last 6 letters of its ULID in front.
 - A set is one piece: one line in `view`, printed as typed by `get`, found by `search`
   through anything in it. What is inside is never listed, counted or given an id.
@@ -102,13 +116,18 @@ bnb -h/--help, -v/--version
 - Delete and move take exact paths, no step left out (delete.rs, moving.rs).
   Delete takes a thing out of the one place named; it is gone only when the top
   can't reach it any more.
-- A section moved to where one of its name is becomes one with it.
+- A section moved to where one of its name is becomes one with it; so does one
+  renamed to a name that is there.
+- Edit keeps a thing's id, places and time.
 
 - Command words count only when first. Anything else writes.
 - Writing finds or makes each step under the one before, and never skips one.
   The value is always added, unless a thing of that name there holds things:
-  then it names that place (with `+`, it is hung on the other places too). The
-  top has one thing per name.
+  then it names that place. The top has one thing per name.
+- With `+`, a last path that names a section links it and writes nothing; no
+  command hangs a section in a second place.
+- `view` puts what also hangs elsewhere at the bottom of its section, under
+  `linked: <where>` (his layout), and prints no thing twice. No "also in" text.
 - Reading a path may leave out any step; the last word is the thing.
 - Anything that walks up or down stops at a thing it is already inside.
 - Tab offers what holds things under the path so far, and everything at the top.

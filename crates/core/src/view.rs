@@ -1,22 +1,38 @@
+use std::collections::HashSet;
+
 use crate::{Id, Result, Things};
 
 /// One match of a path and everything under it.
 pub struct Tree {
     /// From the top down to the match.
     pub path: Vec<String>,
-    /// The other places it hangs in.
-    pub also: Vec<Vec<String>>,
     pub under: Vec<Line>,
 }
 
-pub struct Line {
-    pub depth: usize,
+/// A thing as it is now: where it hangs, but for the top, and what it says.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Shown {
+    pub paths: Vec<Vec<String>>,
     /// The shown id, of a piece.
     pub id: Option<String>,
     pub value: String,
-    pub also: Vec<Vec<String>>,
-    /// Already open above this line, so not opened again.
-    pub again: bool,
+}
+
+pub enum Line {
+    Thing {
+        depth: usize,
+        /// The shown id, of a piece.
+        id: Option<String>,
+        value: String,
+        /// Already open above this line, so not opened again.
+        again: bool,
+    },
+    /// A heading over what also hangs in these places; over nothing for a
+    /// section that is only linked.
+    Linked {
+        depth: usize,
+        places: Vec<Vec<String>>,
+    },
 }
 
 impl Things {
@@ -25,42 +41,97 @@ impl Things {
     }
 
     fn trees(&self, path: &[String]) -> Result<Vec<Tree>> {
-        self.find(path)?
-            .into_iter()
-            .map(|found| {
-                let parent = found.route.iter().rev().nth(1).copied();
-                let mut under = Vec::new();
-                self.ladder(&mut vec![found.id], &mut under)?;
-                Ok(Tree {
-                    path: self.names_of(&found.route)?,
-                    also: self.places(found.id, parent)?,
-                    under,
-                })
-            })
-            .collect()
+        // What this view has printed: no thing is printed twice.
+        let mut printed = HashSet::new();
+        let mut trees = Vec::new();
+        for found in self.find(path)? {
+            let mut under = Vec::new();
+            if printed.insert(found.id) {
+                self.ladder(&mut vec![found.id], 1, &mut printed, &mut under)?;
+            }
+            trees.push(Tree {
+                path: self.names_of(&found.route)?,
+                under,
+            });
+        }
+        Ok(trees)
     }
 
-    fn ladder(&self, open: &mut Vec<Id>, lines: &mut Vec<Line>) -> Result<()> {
-        let above = open.last().copied();
-        for id in self.below(above)? {
-            let again = open.contains(&id);
-            lines.push(Line {
-                depth: open.len(),
-                id: self.shown(id)?,
-                value: self.text(id)?,
-                also: if again {
-                    Vec::new()
-                } else {
-                    self.places(id, above)?
-                },
-                again,
-            });
-            // A set is all on its line.
-            if !again && !self.thing(id)?.is_set() {
-                open.push(id);
-                self.ladder(open, lines)?;
-                open.pop();
+    // What hangs only in the last open place, then what it shares, by where else.
+    fn ladder(
+        &self,
+        open: &mut Vec<Id>,
+        depth: usize,
+        printed: &mut HashSet<Id>,
+        lines: &mut Vec<Line>,
+    ) -> Result<()> {
+        let above = open[open.len() - 1];
+        let mut only = Vec::new();
+        // The other places, and what hangs in just those.
+        let mut shared: Vec<(Vec<Id>, Vec<Id>)> = Vec::new();
+        for id in self.below(Some(above))? {
+            let mut others: Vec<Id> = self.above(id)?.into_iter().flatten().collect();
+            others.retain(|&other| other != above);
+            others.sort();
+            if others.is_empty() {
+                only.push(id);
+                continue;
             }
+            match shared.iter_mut().find(|(places, _)| *places == others) {
+                Some((_, things)) => things.push(id),
+                None => shared.push((others, vec![id])),
+            }
+        }
+        for tie in self.ties_of(above)? {
+            let linked = tie.across(above);
+            if !shared.iter().any(|(places, _)| places.contains(&linked)) {
+                shared.push((vec![linked], Vec::new()));
+            }
+        }
+
+        for id in only {
+            self.rung(id, open, depth, printed, lines)?;
+        }
+        for (places, things) in shared {
+            let places = match things.first() {
+                Some(&first) => self.places(first, Some(above))?,
+                None => vec![self.path_of(places[0])?],
+            };
+            lines.push(Line::Linked { depth, places });
+            for id in things {
+                self.rung(id, open, depth + 1, printed, lines)?;
+            }
+        }
+        Ok(())
+    }
+
+    // One thing and what is under it. The second time, a piece is left out and a
+    // section is only named.
+    fn rung(
+        &self,
+        id: Id,
+        open: &mut Vec<Id>,
+        depth: usize,
+        printed: &mut HashSet<Id>,
+        lines: &mut Vec<Line>,
+    ) -> Result<()> {
+        let again = open.contains(&id);
+        let first = printed.insert(id);
+        let shown = self.shown(id)?;
+        if !first && shown.is_some() {
+            return Ok(());
+        }
+        lines.push(Line::Thing {
+            depth,
+            id: shown,
+            value: self.text(id)?,
+            again,
+        });
+        // A set is all on its line.
+        if first && !self.thing(id)?.is_set() {
+            open.push(id);
+            self.ladder(open, depth + 1, printed, lines)?;
+            open.pop();
         }
         Ok(())
     }
@@ -74,15 +145,22 @@ impl Things {
         self.below(None)?
             .into_iter()
             .map(|id| {
-                Ok(Line {
+                Ok(Line::Thing {
                     depth: 0,
                     id: self.shown(id)?,
                     value: self.text(id)?,
-                    also: Vec::new(),
                     again: false,
                 })
             })
             .collect()
+    }
+
+    pub(crate) fn as_shown(&self, id: Id) -> Result<Shown> {
+        Ok(Shown {
+            paths: self.places(id, None)?,
+            id: self.shown(id)?,
+            value: self.text(id)?,
+        })
     }
 
     /// The values directly under each match.

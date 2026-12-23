@@ -1,9 +1,10 @@
 use std::time::SystemTime;
 
-use crate::names::key;
+use crate::names::{key, typed};
 use crate::path::called;
 use crate::sets::{detail, split_details};
-use crate::{Error, Id, Result, Things};
+use crate::undo::Done;
+use crate::{Did, Error, Id, Result, Things};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Written {
@@ -18,6 +19,13 @@ pub enum Written {
     },
     /// Nothing was written; the path to what is there.
     Already(Vec<String>),
+    /// Sections were linked, and nothing written.
+    Linked {
+        paths: Vec<Vec<String>>,
+        /// The steps that had to be made.
+        new: Vec<String>,
+    },
+    AlreadyLinked(Vec<Vec<String>>),
 }
 
 pub(crate) struct Place {
@@ -33,7 +41,11 @@ impl Things {
         self.save(|things| things.write_in_turn(typed, at))
     }
 
-    pub(crate) fn write_in_turn(&mut self, typed: &[String], at: SystemTime) -> Result<Written> {
+    pub(crate) fn write_in_turn(
+        &mut self,
+        typed: &[String],
+        at: SystemTime,
+    ) -> Result<(Written, Done)> {
         let groups: Vec<&[String]> = typed.split(|word| word == "+").collect();
         if groups.len() > 1 && groups.iter().any(|group| group.is_empty()) {
             return Err(Error::Plus);
@@ -41,10 +53,10 @@ impl Things {
         if typed.iter().any(|word| word.trim().is_empty()) {
             return Err(Error::Empty);
         }
-        let Some((last, others)) = groups.split_last() else {
+        let Some((&whole, others)) = groups.split_last() else {
             return Err(Error::Empty);
         };
-        let (mut last, details) = split_details(last);
+        let (mut last, details) = split_details(whole);
         let mut steps = others.iter().copied().chain([last]).flatten();
         if steps.any(|word| detail(word).is_some()) {
             return Err(Error::DetailsLast);
@@ -60,18 +72,44 @@ impl Things {
             (value, last) = (Some(word), before);
         }
 
-        let mut places: Vec<Place> = Vec::new();
+        let plus = !others.is_empty();
+        let mut places = Vec::new();
         let mut new = Vec::new();
-        for steps in others.iter().copied().chain([last]) {
+        for steps in others {
             let place = self.walk(steps, &mut new, at)?;
-            if places.iter().all(|other| other.above != place.above) {
-                places.push(place);
+            add_place(&mut places, place);
+        }
+        // Looked for after the other paths, which can make a section of a piece.
+        if plus
+            && value.is_some()
+            && let Some(end) = self.section_at(whole)?
+        {
+            let ends = places
+                .into_iter()
+                .filter_map(|place| place.above.map(|id| (id, place.path)))
+                .chain([end])
+                .collect();
+            let (written, thing) = self.link(ends, new, at)?;
+            return Ok((written, Done::of(Did::Link, thing)));
+        }
+        let place = self.walk(last, &mut new, at)?;
+        // An id is only looked for where the last path leads.
+        let by_id = match value {
+            Some(value) if plus => self.with_id(place.above, value)?,
+            _ => None,
+        };
+        add_place(&mut places, place);
+        let (written, thing) = match value {
+            Some(value) => {
+                let meant = match by_id {
+                    Some(id) => Some(id),
+                    None => self.meant(&places, value, &new, plus)?,
+                };
+                self.put_value(places, meant, value, new, at)?
             }
-        }
-        match value {
-            Some(value) => self.put_value(places, value, new, at),
-            None => self.put_set(places, &details, new, at),
-        }
+            None => self.put_set(places, &details, new, at)?,
+        };
+        Ok((written, Done::of(Did::Write, thing)))
     }
 
     // Finds each step under the one before, or makes it there. `new` gets those made.
@@ -104,70 +142,93 @@ impl Things {
         Ok(place)
     }
 
+    // What a value names where it is written: a section there, or what the top
+    // has of the name. With `+` a section is never hung somewhere else.
+    fn meant(
+        &self,
+        places: &[Place],
+        value: &str,
+        new: &[(Id, String)],
+        plus: bool,
+    ) -> Result<Option<Id>> {
+        let key = key(value);
+        let mut meant = None;
+        for place in places {
+            if place.above.is_none() {
+                // The top has one thing per name, holding or not.
+                meant = self.named(None, &key)?.first().copied();
+            } else if let Some(id) = self.section_in(place.above, &key)?
+                // A step just made and still empty is no section to name.
+                && (new.iter().all(|(made, _)| *made != id) || self.holds(id)?)
+            {
+                if plus {
+                    return Err(self.not_hung(places, place, id)?);
+                }
+                meant = Some(id);
+            }
+        }
+        Ok(meant)
+    }
+
+    // Why a section is not hung, and how to link it instead.
+    fn not_hung(&self, places: &[Place], holder: &Place, section: Id) -> Result<Error> {
+        let name = self.value(section)?;
+        let place = called(&holder.path);
+        let others: Vec<&Place> = places
+            .iter()
+            .filter(|other| other.above.is_some() && other.above != holder.above)
+            .collect();
+        if others.is_empty() {
+            return Ok(Error::AlreadyIn { name, place });
+        }
+        let mut path = holder.path.clone();
+        path.push(name.clone());
+        let command: Vec<String> = others
+            .iter()
+            .map(|other| typed(&other.path))
+            .chain([typed(&path)])
+            .collect();
+        Ok(Error::LinkIt {
+            name,
+            place,
+            command: command.join(" + "),
+        })
+    }
+
+    // Hangs what the value names, or a new thing, in every place it isn't in.
     fn put_value(
         &mut self,
         places: Vec<Place>,
+        meant: Option<Id>,
         value: &str,
         new: Vec<(Id, String)>,
         at: SystemTime,
-    ) -> Result<Written> {
-        let key = key(value);
-
-        // The things of this name that are places, each with the first place it is in.
-        let mut found: Vec<(Id, usize)> = Vec::new();
-        for (index, place) in places.iter().enumerate() {
-            // The top has one thing per name, holding or not.
-            let id = match place.above {
-                None => self.named(None, &key)?.first().copied(),
-                // A step just made and still empty is no section to name.
-                above => match self.section_in(above, &key)? {
-                    Some(id) if new.iter().all(|(made, _)| *made != id) || self.holds(id)? => {
-                        Some(id)
-                    }
-                    _ => None,
-                },
-            };
-            if let Some(id) = id
-                && found.iter().all(|&(other, _)| other != id)
-            {
-                found.push((id, index));
-            }
-        }
-        if let [(id, first), (_, second), ..] = found[..] {
-            return Err(Error::TwoPlaces {
-                first: called(&places[first].path),
-                second: called(&places[second].path),
-                name: self.value(id)?,
-            });
-        }
-
-        let (thing, missing) = match found.first() {
-            Some(&(id, _)) => {
-                let mut missing = Vec::new();
-                for place in &places {
-                    if !self.named(place.above, &key)?.contains(&id) {
-                        missing.push(place.above);
-                    }
-                }
-                (id, missing)
-            }
-            None => {
-                let id = self.add_thing(value, true, at)?;
-                (id, places.iter().map(|place| place.above).collect())
-            }
+    ) -> Result<(Written, Id)> {
+        let thing = match meant {
+            Some(id) => id,
+            None => self.add_thing(value, true, at)?,
         };
+        if places.iter().any(|place| place.above == Some(thing)) {
+            return Err(Error::Itself(self.text(thing)?));
+        }
+        let hung = self.above(thing)?;
+        let missing: Vec<Option<Id>> = places
+            .iter()
+            .map(|place| place.above)
+            .filter(|above| !hung.contains(above))
+            .collect();
         if missing.is_empty() {
             let mut path = match &places[..] {
                 [only] => only.path.clone(),
                 _ => Vec::new(),
             };
-            path.push(self.value(thing)?);
-            return Ok(Written::Already(path));
+            path.push(self.text(thing)?);
+            return Ok((Written::Already(path), thing));
         }
         for above in missing {
             self.add_link(above, thing, at)?;
         }
-        self.added(places, thing, new)
+        Ok((self.added(places, thing, new)?, thing))
     }
 
     pub(crate) fn added(
@@ -182,5 +243,12 @@ impl Things {
             value: self.text(thing)?,
             new: new.into_iter().map(|(_, name)| name).collect(),
         })
+    }
+}
+
+// One place for each thing, however many paths lead to it.
+fn add_place(places: &mut Vec<Place>, place: Place) {
+    if places.iter().all(|other| other.above != place.above) {
+        places.push(place);
     }
 }

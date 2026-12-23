@@ -26,6 +26,16 @@ CREATE INDEX links_under ON links (above, place, below);
 CREATE INDEX links_named ON links (above, name, below);
 CREATE INDEX links_over ON links (below, id, above);
 
+-- Two sections linked as equals. one is the smaller id, so a pair is there once.
+CREATE TABLE ties (
+    id BLOB PRIMARY KEY,
+    one BLOB NOT NULL REFERENCES things,
+    other BLOB NOT NULL REFERENCES things,
+    CHECK (one < other)
+) STRICT, WITHOUT ROWID;
+CREATE UNIQUE INDEX ties_one ON ties (one, other);
+CREATE UNIQUE INDEX ties_other ON ties (other, one);
+
 CREATE TABLE words (
     word TEXT,
     thing BLOB REFERENCES things,
@@ -44,6 +54,16 @@ CREATE TABLE changes (
     written INTEGER,
     above BLOB,
     below BLOB,
-    place BLOB
+    place BLOB,
+    one BLOB,
+    other BLOB
 ) STRICT;
 CREATE INDEX changes_of ON changes (record);
+
+-- One row for each turn that changed something, numbered as its changes are.
+CREATE TABLE turns (
+    number INTEGER PRIMARY KEY,
+    did INTEGER NOT NULL,
+    thing BLOB NOT NULL,
+    undoes INTEGER
+) STRICT;

@@ -5,7 +5,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
 
-use termina_core::{Change, Things, watch};
+use termina_core::{Change, Things, What, watch};
 
 const LIMIT: Duration = Duration::from_secs(60);
 
@@ -92,6 +92,31 @@ fn a_read_in_progress_keeps_its_moment() {
     let values: Vec<&str> = during.entries.iter().map(|e| e.value.as_str()).collect();
     assert_eq!(values, ["newer", "older"]);
     assert!(things.top().unwrap().is_empty());
+}
+
+#[test]
+fn undo_takes_back_what_another_program_did_and_a_watch_hears_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("termina.db");
+    let mut things = Things::open(&file).unwrap();
+    things
+        .write(&owned(&["log", "mine"]), SystemTime::now())
+        .unwrap();
+    bnb(dir.path(), &["log", "theirs"]);
+    let since = things.last_change().unwrap();
+    let (heard, hear) = mpsc::channel();
+    let _watching = watch(&file, since, move |changes| heard.send(changes).unwrap()).unwrap();
+
+    bnb(dir.path(), &["undo"]);
+
+    // The value and its link, both gone again.
+    let mut got: Vec<Change> = Vec::new();
+    while got.len() < 2 {
+        got.extend(hear.recv_timeout(LIMIT).expect("the undo went unheard"));
+    }
+    assert_eq!(got, things.changes_since(since).unwrap());
+    assert!(got.iter().all(|change| change.what == What::Deleted));
+    assert_eq!(get(&things, &["log"]), ["mine"]);
 }
 
 #[test]

@@ -36,6 +36,8 @@ pub fn run(command: Command, things: &mut Things, env: &Env, out: &mut impl Writ
             show::deleted(out, &things.delete(&path, recursive, env.now)?)?;
         }
         Command::Move { words } => show::moved(out, &things.move_thing(&words, env.now)?)?,
+        Command::Edit { words } => show::edited(out, &things.edit(&words, env.now)?)?,
+        Command::Undo => show::undone(out, things.undo(env.now)?.as_ref())?,
         Command::Completion { shell } => completion(out, shell)?,
     }
     Ok(())

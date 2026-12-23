@@ -1,4 +1,4 @@
-use super::Session;
+use super::{Session, looped};
 
 fn video() -> (Session, Vec<String>) {
     let mut session = Session::new();
@@ -17,15 +17,6 @@ fn video() -> (Session, Vec<String>) {
         &["video editing", "projects", "wedding", "Pick the music."],
     ]);
     (session, ids)
-}
-
-fn looped() -> (Session, String) {
-    let mut session = Session::new();
-    let ids = session.write(&[
-        &["programming", "video editing", "x"],
-        &["programming", "video editing", "+", "programming"],
-    ]);
-    (session, ids[0].clone())
 }
 
 #[test]
@@ -129,21 +120,22 @@ fn an_empty_section_is_deleted_by_name() {
 fn a_shared_section_is_only_taken_out() {
     let mut session = Session::new();
     session.write(&[
+        &["programming"],
+        &["jobs", "+", "programming"],
+        &["video editing", "+", "programming"],
         &["programming", "rust", "a"],
         &["programming", "rust", "b"],
         &["programming", "rust", "c"],
-        &["jobs", "+", "programming"],
     ]);
 
     assert_eq!(
         session.say(&["delete", "jobs", "programming"]),
-        "error: programming has 3 pieces inside; to take it out of jobs, add -r (it stays in: the top)\n"
+        "error: programming has 3 pieces inside; to take it out of jobs, add -r (it stays in: the top, video editing)\n"
     );
     assert_eq!(
         session.say(&["delete", "programming"]),
-        "error: programming has 3 pieces inside; to take it out of the top, add -r (it stays in: jobs)\n"
+        "error: programming has 3 pieces inside; to take it out of the top, add -r (it stays in: jobs, video editing)\n"
     );
-    session.write(&[&["video editing", "+", "programming"]]);
     assert_eq!(
         session.say(&["delete", "jobs", "programming", "-r"]),
         "Taken out of jobs\n  programming\nStill in: the top, video editing\n"
@@ -174,12 +166,15 @@ fn a_shared_piece_is_gone_only_from_its_last_place() {
 #[test]
 fn what_is_shared_inside_a_deleted_section_is_kept_and_named() {
     let mut session = Session::new();
-    let ids = session.write(&[
+    let rust = session.write(&[
         &["video editing", "projects", "a"],
         &["video editing", "projects", "b"],
         &["video editing", "projects", "c"],
+        &["learning", "rust"],
+    ]);
+    let ids = session.write(&[
+        &["video editing", "projects", "+", "learning", &rust[3]],
         &["learning", "rust", "book"],
-        &["video editing", "projects", "+", "learning", "rust"],
         &["video editing", "projects", "+", "learning", "scripts"],
     ]);
 
@@ -191,7 +186,7 @@ fn what_is_shared_inside_a_deleted_section_is_kept_and_named() {
         session.say(&["view", "learning"]),
         format!(
             "learning\n  rust\n    {}  book\n  {}  scripts\n",
-            ids[3], ids[5]
+            ids[1], ids[2]
         )
     );
 }

@@ -16,6 +16,22 @@ pub fn handle(name: &str) -> String {
         .join("-")
 }
 
+/// A path as it can be typed back.
+pub fn typed(path: &[String]) -> String {
+    let words: Vec<String> = path
+        .iter()
+        .map(|name| {
+            let handle = handle(name);
+            if handle.is_empty() {
+                format!("\"{name}\"")
+            } else {
+                handle
+            }
+        })
+        .collect();
+    words.join(" ")
+}
+
 pub fn fold(name: &str) -> String {
     name.split_whitespace()
         .collect::<Vec<_>>()

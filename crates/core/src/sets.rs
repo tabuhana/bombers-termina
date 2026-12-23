@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use crate::names::key;
 use crate::things::Place;
-use crate::{Id, Result, Thing, Things, Written};
+use crate::{Error, Id, Result, Thing, Things, Written};
 
 impl Thing {
     // No typed value is ever empty.
@@ -35,6 +35,29 @@ pub(crate) fn detail(word: &str) -> Option<(&str, &str)> {
     named.then_some((name, value))
 }
 
+struct Named<'a> {
+    key: String,
+    name: &'a str,
+    values: Vec<&'a str>,
+}
+
+// Each name once, as first typed, with all its values.
+fn grouped<'a>(details: &[(&'a str, &'a str)]) -> Vec<Named<'a>> {
+    let mut names: Vec<Named> = Vec::new();
+    for &(name, value) in details {
+        let key = key(name);
+        match names.iter_mut().find(|other| other.key == key) {
+            Some(named) => named.values.push(value),
+            None => names.push(Named {
+                key,
+                name,
+                values: vec![value],
+            }),
+        }
+    }
+    names
+}
+
 // Quoted where a shell would take it apart or away.
 fn quoted(value: &str) -> String {
     if value
@@ -53,25 +76,60 @@ impl Things {
         details: &[(&str, &str)],
         new: Vec<(Id, String)>,
         at: SystemTime,
-    ) -> Result<Written> {
+    ) -> Result<(Written, Id)> {
         let set = self.add_thing("", true, at)?;
         for place in &places {
             self.add_link(place.above, set, at)?;
         }
-        let mut names: Vec<(String, Id)> = Vec::new();
-        for &(name, value) in details {
-            let name_key = key(name);
-            let above = match names.iter().find(|(other, _)| *other == name_key) {
-                Some(&(_, id)) => id,
-                None => {
-                    let id = self.add_inside(set, name, at)?;
-                    names.push((name_key, id));
-                    id
-                }
-            };
-            self.add_inside(above, value, at)?;
+        for named in grouped(details) {
+            let name = self.add_inside(set, named.name, at)?;
+            for value in named.values {
+                self.add_inside(name, value, at)?;
+            }
         }
-        self.added(places, set, new)
+        Ok((self.added(places, set, new)?, set))
+    }
+
+    // What each name given holds becomes what is given; the other names stay.
+    pub(crate) fn change_details(
+        &mut self,
+        set: Id,
+        details: &[(&str, &str)],
+        at: SystemTime,
+    ) -> Result<()> {
+        if let Some((name, _)) = details.iter().find(|(_, value)| value.trim().is_empty()) {
+            return Err(Error::NoValue(name.to_string()));
+        }
+        for named in grouped(details) {
+            let mut found = None;
+            for id in self.below(Some(set))? {
+                if key(&self.value(id)?) == named.key {
+                    found = Some(id);
+                }
+            }
+            let name = match found {
+                Some(id) => id,
+                None => self.add_inside(set, named.name, at)?,
+            };
+            let held = self.below(Some(name))?;
+            for (&id, &value) in held.iter().zip(&named.values) {
+                let thing = self.thing(id)?;
+                if thing.value != value {
+                    let value = value.to_string();
+                    self.change_thing(Thing { value, ..thing }, at)?;
+                }
+            }
+            for &value in named.values.iter().skip(held.len()) {
+                self.add_inside(name, value, at)?;
+            }
+            for &id in held.iter().skip(named.values.len()) {
+                for link in self.links_over(id)? {
+                    self.remove_link(link, at)?;
+                }
+                self.remove_thing(id, at)?;
+            }
+        }
+        Ok(())
     }
 
     fn add_inside(&mut self, above: Id, value: &str, at: SystemTime) -> Result<Id> {

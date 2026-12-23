@@ -83,6 +83,11 @@ impl Things {
         Ok(route)
     }
 
+    // The full path of a thing, by the oldest links.
+    pub(crate) fn path_of(&self, id: Id) -> Result<Vec<String>> {
+        self.names_of(&self.up_from(vec![id])?)
+    }
+
     // What a route calls each step; a set has no name, so its id.
     pub(crate) fn names_of(&self, ids: &[Id]) -> Result<Vec<String>> {
         ids.iter()

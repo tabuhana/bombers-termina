@@ -1,4 +1,4 @@
-use super::{DAY, Session};
+use super::{DAY, Session, looped};
 use crate::file;
 
 #[test]
@@ -103,11 +103,7 @@ fn nothing_is_moved_inside_itself() {
 
 #[test]
 fn moving_in_a_loop_never_cuts_it_off() {
-    let mut session = Session::new();
-    let ids = session.write(&[
-        &["programming", "video editing", "x"],
-        &["programming", "video editing", "+", "programming"],
-    ]);
+    let (mut session, x) = looped();
 
     assert_eq!(
         session.say(&["move", "programming", "to", "programming", "video-editing"]),
@@ -126,7 +122,7 @@ fn moving_in_a_loop_never_cuts_it_off() {
     );
     assert_eq!(
         session.say(&["view", "programming"]),
-        format!("programming\n  video editing\n    {}  x\n", ids[0])
+        format!("programming\n  video editing\n    {x}  x\n")
     );
 }
 
@@ -148,7 +144,8 @@ fn moving_to_where_it_is_is_refused() {
 #[test]
 fn moving_to_a_place_it_already_hangs_in_only_drops_the_old_one() {
     let mut session = Session::new();
-    let ids = session.write(&[&["jobs", "rust", "x"], &["learning", "+", "jobs", "rust"]]);
+    let rust = session.write(&[&["jobs", "rust"]]);
+    let ids = session.write(&[&["learning", "+", "jobs", &rust[0]], &["jobs", "rust", "x"]]);
 
     assert_eq!(
         session.say(&["move", "jobs", "rust", "to", "learning"]),
@@ -157,7 +154,7 @@ fn moving_to_a_place_it_already_hangs_in_only_drops_the_old_one() {
     assert_eq!(session.say(&["view", "jobs"]), "jobs\n");
     assert_eq!(
         session.say(&["view", "rust"]),
-        format!("learning > rust\n  {}  x\n", ids[0])
+        format!("learning > rust\n  {}  x\n", ids[1])
     );
 }
 
@@ -176,14 +173,15 @@ fn a_piece_is_not_a_second_of_its_name_at_the_top() {
 #[test]
 fn sections_of_one_name_become_one_all_the_way_down() {
     let mut session = Session::new();
+    let rust = session.write(&[&["jobs", "rust"]]);
+    session.write(&[&["learning", "+", "jobs", &rust[0]]]);
     let ids = session.write(&[
         &["jobs", "rust", "apply"],
         &["jobs", "rust", "tools", "cargo"],
         &["programming", "rust", "book"],
         &["programming", "rust", "tools", "clippy"],
-        &["learning", "+", "jobs", "rust"],
     ]);
-    let [apply, cargo, book, clippy, _] = &ids[..] else {
+    let [apply, cargo, book, clippy] = &ids[..] else {
         panic!("{ids:?}");
     };
 
@@ -192,15 +190,15 @@ fn sections_of_one_name_become_one_all_the_way_down() {
         "Moved to programming\n  rust\nJoined with the rust already there\n"
     );
     let inside = format!(
-        "    {book}  book\n    tools\n      {clippy}  clippy\n      {cargo}  cargo\n    {apply}  apply\n"
+        "      {book}  book\n      tools\n        {clippy}  clippy\n        {cargo}  cargo\n      {apply}  apply\n"
     );
     assert_eq!(
         session.say(&["view", "programming"]),
-        format!("programming\n  rust  + learning\n{inside}")
+        format!("programming\n  linked: learning\n    rust\n{inside}")
     );
     assert_eq!(
         session.say(&["view", "learning"]),
-        format!("learning\n  rust  + programming\n{inside}")
+        format!("learning\n  linked: programming\n    rust\n{inside}")
     );
     assert_eq!(session.say(&["view", "jobs"]), "jobs\n");
 }
@@ -208,10 +206,11 @@ fn sections_of_one_name_become_one_all_the_way_down() {
 #[test]
 fn a_shared_section_inside_is_joined_in_every_place_it_hangs() {
     let mut session = Session::new();
+    let tools = session.write(&[&["jobs", "rust", "tools"]]);
+    session.write(&[&["kit", "+", "jobs", "rust", &tools[0]]]);
     let ids = session.write(&[
         &["jobs", "rust", "tools", "cargo"],
         &["programming", "rust", "tools", "clippy"],
-        &["kit", "+", "jobs", "rust", "tools"],
     ]);
 
     session.write(&[&["move", "jobs", "rust", "to", "programming"]]);
@@ -219,7 +218,7 @@ fn a_shared_section_inside_is_joined_in_every_place_it_hangs() {
     assert_eq!(
         session.say(&["view", "kit"]),
         format!(
-            "kit\n  tools  + programming > rust\n    {}  clippy\n    {}  cargo\n",
+            "kit\n  linked: programming > rust\n    tools\n      {}  clippy\n      {}  cargo\n",
             ids[1], ids[0]
         )
     );

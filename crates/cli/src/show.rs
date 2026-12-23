@@ -4,7 +4,9 @@ use std::time::SystemTime;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use termina_core::{Deleted, Entry, Line, Moved, Tree, Written, counted, handle};
+use termina_core::{
+    Deleted, Did, Edited, Entry, Line, Moved, Tree, Undone, Written, counted, listed, typed,
+};
 
 // Where a value is cut when it is only being named.
 const CUT: usize = 60;
@@ -17,13 +19,7 @@ pub fn written(out: &mut impl Write, written: &Written) -> Result<()> {
             value,
             new,
         } => {
-            let places = places(paths);
-            let value = format!("{}{}", lead(id), short(value));
-            if places.is_empty() {
-                writeln!(out, "{value}")?;
-            } else {
-                writeln!(out, "{places}\n  {value}")?;
-            }
+            placed(out, paths, id, value)?;
             made(out, new)?;
         }
         Written::Already(path) => {
@@ -33,6 +29,13 @@ pub fn written(out: &mut impl Write, written: &Written) -> Result<()> {
                 route(path),
                 typed(path)
             )?;
+        }
+        Written::Linked { paths, new } => {
+            writeln!(out, "Linked {}", listed(&routes(paths)))?;
+            made(out, new)?;
+        }
+        Written::AlreadyLinked(paths) => {
+            writeln!(out, "{} are already linked", listed(&routes(paths)))?;
         }
     }
     Ok(())
@@ -62,6 +65,12 @@ pub fn deleted(out: &mut impl Write, deleted: &Deleted) -> Result<()> {
             writeln!(out, "Taken out of {}\n  {}", place_of(place), short(value))?;
             writeln!(out, "Still in: {}", still.join(", "))?;
         }
+        Deleted::Unlinked { paths, shared } => {
+            writeln!(out, "Unlinked {}", listed(&routes(paths)))?;
+            if *shared > 0 {
+                writeln!(out, "They still share {}", counted(*shared))?;
+            }
+        }
     }
     Ok(())
 }
@@ -69,20 +78,65 @@ pub fn deleted(out: &mut impl Write, deleted: &Deleted) -> Result<()> {
 pub fn moved(out: &mut impl Write, moved: &Moved) -> Result<()> {
     writeln!(out, "Moved to {}", place_of(&moved.path))?;
     writeln!(out, "  {}{}", lead(&moved.id), short(&moved.value))?;
-    if let Some(joined) = &moved.joined {
+    joined_with(out, &moved.joined)?;
+    made(out, &moved.new)
+}
+
+pub fn edited(out: &mut impl Write, edited: &Edited) -> Result<()> {
+    match edited {
+        Edited::Changed { now, joined } => {
+            placed(out, &now.paths, &now.id, &now.value)?;
+            joined_with(out, joined)
+        }
+        Edited::Already(value) => writeln!(out, "It is already {}", short(value)),
+    }
+}
+
+pub fn undone(out: &mut impl Write, undone: Option<&Undone>) -> Result<()> {
+    let Some(Undone { did, thing }) = undone else {
+        return writeln!(out, "Nothing to undo");
+    };
+    let did = match did {
+        Did::Write => "write",
+        Did::Delete => "delete",
+        Did::Move => "move",
+        Did::Edit => "edit",
+        Did::Undo => "undo",
+        Did::Link => "link",
+        Did::Unlink => "unlink",
+    };
+    writeln!(out, "Undid the {did}")?;
+    placed(out, &thing.paths, &thing.id, &thing.value)
+}
+
+// A value under the places it is in, on its own when it is only at the top.
+fn placed(
+    out: &mut impl Write,
+    paths: &[Vec<String>],
+    id: &Option<String>,
+    value: &str,
+) -> Result<()> {
+    let places = places(paths);
+    let value = format!("{}{}", lead(id), short(value));
+    if places.is_empty() {
+        writeln!(out, "{value}")
+    } else {
+        writeln!(out, "{places}\n  {value}")
+    }
+}
+
+fn joined_with(out: &mut impl Write, joined: &Option<String>) -> Result<()> {
+    if let Some(joined) = joined {
         writeln!(out, "Joined with the {} already there", short(joined))?;
     }
-    made(out, &moved.new)
+    Ok(())
 }
 
 pub fn top(out: &mut impl Write, width: Option<usize>, lines: &[Line]) -> Result<()> {
     if lines.is_empty() {
         writeln!(out, "Nothing yet")?;
     }
-    for line in lines {
-        text(out, width, 0, &lead(&line.id), &line.value)?;
-    }
-    Ok(())
+    ladder(out, width, lines)
 }
 
 pub fn trees(out: &mut impl Write, width: Option<usize>, trees: &[Tree]) -> Result<()> {
@@ -90,21 +144,40 @@ pub fn trees(out: &mut impl Write, width: Option<usize>, trees: &[Tree]) -> Resu
         if index > 0 {
             writeln!(out)?;
         }
-        text(
-            out,
-            width,
-            0,
-            "",
-            &with_also(&route(&tree.path), &tree.also),
-        )?;
-        for line in &tree.under {
-            let shown = if line.again {
-                format!("{} …", short(&line.value))
-            } else {
-                with_also(&line.value, &line.also)
-            };
-            text(out, width, line.depth * 2, &lead(&line.id), &shown)?;
-        }
+        text(out, width, 0, "", &route(&tree.path))?;
+        ladder(out, width, &tree.under)?;
+    }
+    Ok(())
+}
+
+fn ladder(out: &mut impl Write, width: Option<usize>, lines: &[Line]) -> Result<()> {
+    let mut before = None;
+    for line in lines {
+        before = Some(match line {
+            Line::Thing {
+                depth,
+                id,
+                value,
+                again,
+            } => {
+                let shown = if *again {
+                    format!("{} …", short(value))
+                } else {
+                    value.trim_end().to_string()
+                };
+                text(out, width, depth * 2, &lead(id), &shown)?;
+                *depth
+            }
+            Line::Linked { depth, places } => {
+                // No empty line when the heading is the first under its section.
+                if before.is_some_and(|before| before >= *depth) {
+                    writeln!(out)?;
+                }
+                let heading = format!("linked: {}", routes(places).join(", "));
+                text(out, width, depth * 2, "", &heading)?;
+                *depth
+            }
+        });
     }
     Ok(())
 }
@@ -245,6 +318,10 @@ fn route(path: &[String]) -> String {
     names.join(" > ")
 }
 
+fn routes(paths: &[Vec<String>]) -> Vec<String> {
+    paths.iter().map(|path| route(path)).collect()
+}
+
 fn places(paths: &[Vec<String>]) -> String {
     let routes: Vec<String> = paths
         .iter()
@@ -252,29 +329,4 @@ fn places(paths: &[Vec<String>]) -> String {
         .map(|path| route(path))
         .collect();
     routes.join(" · ")
-}
-
-fn with_also(value: &str, also: &[Vec<String>]) -> String {
-    let mut shown = value.trim_end().to_string();
-    for (index, path) in also.iter().enumerate() {
-        let gap = if index == 0 { "  " } else { " " };
-        shown.push_str(&format!("{gap}+ {}", route(path)));
-    }
-    shown
-}
-
-// A path as it can be typed back.
-fn typed(path: &[String]) -> String {
-    let words: Vec<String> = path
-        .iter()
-        .map(|name| {
-            let handle = handle(name);
-            if handle.is_empty() {
-                format!("\"{name}\"")
-            } else {
-                handle
-            }
-        })
-        .collect();
-    words.join(" ")
 }

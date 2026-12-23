@@ -20,12 +20,20 @@ pub enum Error {
     DetailsLast,
     #[error("{0} has no value")]
     NoValue(String),
-    #[error("{first} and {second} each have their own {name}")]
-    TwoPlaces {
-        first: String,
-        second: String,
+    #[error("can't link {0} to itself")]
+    Itself(String),
+    #[error("{name} is already in {place}")]
+    AlreadyIn { name: String, place: String },
+    #[error("{name} is a section in {place}; to link it: bnb {command}")]
+    LinkIt {
         name: String,
+        place: String,
+        command: String,
     },
+    #[error("{0} aren't linked")]
+    NotLinked(String),
+    #[error("{names} are linked by the {} they share", counted(*.pieces))]
+    SharedOnly { names: String, pieces: usize },
     #[error("nothing at {0}")]
     Nothing(String),
     #[error("nothing in {place} has the id {id}")]
@@ -52,6 +60,16 @@ pub enum Error {
     Inside(String),
     #[error("{0} is already there")]
     There(String),
+    #[error("say what to change and its new text: bnb edit anna favorites color colors")]
+    Edit,
+    #[error("to change a set, name the detail: weight=65")]
+    SetText,
+    #[error("only a set takes more than one detail; for plain text, put it in quotes")]
+    Details,
+    #[error("a section can't be called {0}: a path couldn't name it")]
+    NoName(String),
+    #[error("Nothing to undo")]
+    NothingToUndo,
 }
 
 impl From<rusqlite::Error> for Error {
@@ -67,6 +85,14 @@ pub fn counted(pieces: usize) -> String {
     match pieces {
         1 => "1 piece".to_string(),
         _ => format!("{pieces} pieces"),
+    }
+}
+
+/// `a, b and c`.
+pub fn listed(names: &[String]) -> String {
+    match names {
+        [before @ .., last] if !before.is_empty() => format!("{} and {last}", before.join(", ")),
+        _ => names.concat(),
     }
 }
 
