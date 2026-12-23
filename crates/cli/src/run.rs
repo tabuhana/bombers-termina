@@ -19,10 +19,11 @@ pub struct Env {
 }
 
 pub fn run(command: Command, things: &mut Things, env: &Env, out: &mut impl Write) -> Result<()> {
-    let year = show::day(env.now, &env.zone).year();
+    let today = show::day(env.now, &env.zone);
+    let year = today.year();
     match command {
         Command::Write(words) => {
-            let words = date::spelled(&words, year)?;
+            let words = date::spelled(&words, today)?;
             show::written(out, &things.write(&words, env.now)?, year)?;
         }
         Command::View { path } if path.is_empty() => {
@@ -35,7 +36,7 @@ pub fn run(command: Command, things: &mut Things, env: &Env, out: &mut impl Writ
             }
         }
         Command::Search { words } => {
-            let query = date::sought(&words, year);
+            let query = date::sought(&words, today);
             show::found(out, env.width, &things.search(&query)?, year)?;
         }
         Command::Timeline { path, all } => timeline(things, env, out, &path, all)?,
@@ -46,7 +47,7 @@ pub fn run(command: Command, things: &mut Things, env: &Env, out: &mut impl Writ
             show::moved(out, &things.move_thing(&words, env.now)?, year)?;
         }
         Command::Edit { words } => {
-            let words = date::spelled(&words, year)?;
+            let words = date::spelled(&words, today)?;
             show::edited(out, &things.edit(&words, env.now)?, year)?;
         }
         Command::Undo => show::undone(out, things.undo(env.now)?.as_ref(), year)?,

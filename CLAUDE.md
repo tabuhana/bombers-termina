@@ -101,7 +101,10 @@ bnb biology + gardening                       link two sections, neither inside 
 bnb biology + gardening <id>                  a piece of gardening's, in biology too
 bnb workout monday bench reps=12 weight=60    details that belong together: one set
 bnb weight 80.2 date=2026-12-12               the day it happened; last, or among details
-bnb weight 80.2 @dec12                        the same, short for this year
+bnb weight 80.2 @dec12                        the same, short for this year; also @now,
+                                              @today, @yesterday, @tomorrow, and
+                                              @mon to @sun (the next) and @lastmon to
+                                              @lastsun (the last), never today
 bnb view [path]
 bnb get <path>                                just the data
 bnb search <words>
@@ -130,7 +133,7 @@ bnb -h/--help, -v/--version
 - A section moved to where one of its name is becomes one with it; so does one
   renamed to a name that is there.
 - Edit keeps a thing's id, places and time.
-- A date is typed in those two forms only (his call). Any other `date=...`, and any other
+- A date is typed in those forms only (his call); it has no time of day. Any other `date=...`, and any other
   single word that starts with `@`, is refused: a typo must not become text. Only a
   piece takes one. PowerShell drops an unquoted `@dec12` before `bnb` sees it.
 - Command words count only when first. Anything else writes.

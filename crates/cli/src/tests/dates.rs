@@ -155,6 +155,70 @@ fn wrapped_lines_line_up_after_the_date() {
 }
 
 #[test]
+fn today_and_the_days_beside_it_have_words() {
+    let mut session = Session::new();
+    let new_year: Timestamp = "2027-01-01T12:00:00Z".parse().unwrap();
+    session.env.now = SystemTime::from(new_year);
+
+    for (word, shown) in [
+        ("@now", "Jan 1 "),
+        ("@Today", "Jan 1 "),
+        ("@yesterday", "Dec 31, 2026"),
+        ("@tomorrow", "Jan 2 "),
+    ] {
+        let said = session.say(&["log", "x", word]);
+        assert!(said.contains(&format!("  {shown}  x\n")), "{said}");
+    }
+    assert_eq!(
+        session.say(&["search", "@today"]).matches("  x\n").count(),
+        2
+    );
+    assert!(
+        session
+            .say(&["log", "x", "@yesterdy"])
+            .starts_with("error: ")
+    );
+}
+
+#[test]
+fn a_weekday_is_the_next_or_the_last_one_and_never_today() {
+    let mut session = Session::new();
+    // A Monday.
+    let monday: Timestamp = "2026-12-07T12:00:00Z".parse().unwrap();
+    session.env.now = SystemTime::from(monday);
+
+    for (word, shown) in [
+        ("@mon", "Dec 14"),
+        ("@tue", "Dec 8 "),
+        ("@Wed", "Dec 9 "),
+        ("@thu", "Dec 10"),
+        ("@fri", "Dec 11"),
+        ("@sat", "Dec 12"),
+        ("@sun", "Dec 13"),
+        ("@lastmon", "Nov 30"),
+        ("@lasttue", "Dec 1 "),
+        ("@LastWed", "Dec 2 "),
+        ("@lastthu", "Dec 3 "),
+        ("@lastfri", "Dec 4 "),
+        ("@lastsat", "Dec 5 "),
+        ("@lastsun", "Dec 6 "),
+    ] {
+        let said = session.say(&["log", "x", word]);
+        assert!(said.contains(&format!("  {shown}  x\n")), "{word}: {said}");
+    }
+    for word in [
+        "@monday",
+        "@mno",
+        "@last",
+        "@lastmonday",
+        "@lasttoday",
+        "@lastdec12",
+    ] {
+        assert!(session.say(&["log", "x", word]).starts_with("error: "));
+    }
+}
+
+#[test]
 fn this_year_is_the_one_where_you_are() {
     let mut session = Session::new();
     let late: Timestamp = "2026-12-31T23:30:00Z".parse().unwrap();

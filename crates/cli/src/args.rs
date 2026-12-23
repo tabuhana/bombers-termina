@@ -7,7 +7,7 @@ use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand, V
 const HELP: &str = "\
 \x1b[1;4mUsage:\x1b[0m
   bnb <PATH> <VALUE>              Write something
-  bnb <PATH> <VALUE> <DATE>       Write it on a day: @dec12 or date=2026-12-12
+  bnb <PATH> <VALUE> <DATE>       Write it on a day
   bnb <PATH> + <PATH> <VALUE>     Write it in both places
   bnb <PATH> + <PATH>             Link two sections
 
@@ -26,6 +26,14 @@ const HELP: &str = "\
   bnb undo                        Take back the last change
   bnb redo                        Do again what undo took back
   bnb completion <SHELL>          Set up Tab completion
+
+\x1b[1;4mDates:\x1b[0m
+  @dec12                          A day of this year
+  @now, @today                    Today
+  @yesterday, @tomorrow           The day before or after
+  @mon to @sun                    The next one, never today
+  @lastmon to @lastsun            The last one, never today
+  date=2026-12-12                 Any day
 
 \x1b[1;4mFlags:\x1b[0m
   -h, --help                      Print help, also after a command
