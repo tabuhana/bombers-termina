@@ -5,7 +5,7 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use termina_core::{
-    Deleted, Did, Edited, Entry, Line, Moved, Tree, Undone, Written, counted, listed, typed,
+    Deleted, Did, Edited, Entry, Line, Moved, Step, Tree, Written, counted, listed, typed,
 };
 
 // Where a value is cut when it is only being named.
@@ -92,11 +92,22 @@ pub fn edited(out: &mut impl Write, edited: &Edited) -> Result<()> {
     }
 }
 
-pub fn undone(out: &mut impl Write, undone: Option<&Undone>) -> Result<()> {
-    let Some(Undone { did, thing }) = undone else {
-        return writeln!(out, "Nothing to undo");
-    };
-    let did = match did {
+pub fn undone(out: &mut impl Write, step: Option<&Step>) -> Result<()> {
+    match step {
+        Some(step) => stepped(out, "Undid", step),
+        None => writeln!(out, "Nothing to undo"),
+    }
+}
+
+pub fn redone(out: &mut impl Write, step: Option<&Step>) -> Result<()> {
+    match step {
+        Some(step) => stepped(out, "Redid", step),
+        None => writeln!(out, "Nothing to redo"),
+    }
+}
+
+fn stepped(out: &mut impl Write, verb: &str, step: &Step) -> Result<()> {
+    let did = match step.did {
         Did::Write => "write",
         Did::Delete => "delete",
         Did::Move => "move",
@@ -104,9 +115,14 @@ pub fn undone(out: &mut impl Write, undone: Option<&Undone>) -> Result<()> {
         Did::Undo => "undo",
         Did::Link => "link",
         Did::Unlink => "unlink",
+        Did::Redo => "redo",
     };
-    writeln!(out, "Undid the {did}")?;
-    placed(out, &thing.paths, &thing.id, &thing.value)
+    writeln!(out, "{verb} the {did}")?;
+    placed(out, &step.thing.paths, &step.thing.id, &step.thing.value)?;
+    if step.joined {
+        writeln!(out, "Joined with the section already there")?;
+    }
+    Ok(())
 }
 
 // A value under the places it is in, on its own when it is only at the top.

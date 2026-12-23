@@ -7,7 +7,7 @@ use termina_core::{Things, handle};
 use crate::args::Shell;
 use crate::file;
 
-const COMMANDS: [&str; 9] = [
+const COMMANDS: [&str; 10] = [
     "view",
     "get",
     "search",
@@ -16,6 +16,7 @@ const COMMANDS: [&str; 9] = [
     "move",
     "edit",
     "undo",
+    "redo",
     "completion",
 ];
 
@@ -186,6 +187,7 @@ mod tests {
                 "move",
                 "edit",
                 "undo",
+                "redo",
                 "completion",
                 "workout",
                 "biology"

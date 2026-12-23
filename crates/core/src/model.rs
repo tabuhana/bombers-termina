@@ -53,6 +53,7 @@ pub enum Did {
     Undo,
     Link,
     Unlink,
+    Redo,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

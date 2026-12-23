@@ -55,6 +55,8 @@ pub enum Command {
     },
     /// Take back the last change
     Undo,
+    /// Do again what undo took back
+    Redo,
     /// Set up Tab completion for your shell (once)
     Completion { shell: Shell },
     #[command(external_subcommand)]

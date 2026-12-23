@@ -70,6 +70,8 @@ pub enum Error {
     NoName(String),
     #[error("Nothing to undo")]
     NothingToUndo,
+    #[error("Nothing to redo")]
+    NothingToRedo,
 }
 
 impl From<rusqlite::Error> for Error {

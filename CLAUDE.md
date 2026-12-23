@@ -24,7 +24,7 @@ crates/core/src/      the library. Never prints, reads keys or touches the netwo
   db.rs               Things: opening, taking turns, and the small reads
   edit.rs             the only place things, links and ties change, logging each change
   editing.rs          the edit command
-  undo.rs             a row for each turn, and taking the last one back
+  undo.rs             a row for each turn, taking the last one back, and redo
   history.rs          reading the changes
   watch.rs            hearing of what any program saves
   things.rs           writing, and `+`
@@ -62,9 +62,9 @@ Tables (`schema.sql`): `things`, `links` (`above` NULL is the top; `place` is th
 order; `name` is what is below's, for finding a path step), `ties` (two sections
 linked as equals, the smaller id in `one`), `words`, `changes`,
 `turns` (one row for each turn that changed something: what it did, to what, and
-which turn an undo took back), `meta`. `written` is false for a step made on the
-way. An id is a ULID's 16 bytes. The format number is `PRAGMA user_version`; a higher one is refused. Changing a
-table: raise it and carry the old data over.
+which turn an undo or a redo took back), `meta`. `written` is false for a step made
+on the way. An id is a ULID's 16 bytes. The format number is `PRAGMA user_version`;
+a higher one is refused. Changing a table: raise it and carry the old data over.
 
 A set (`reps=12 weight=60`) is a thing with an empty value and `written` true.
 Under it hangs one thing per name, and under that its values, both `written` false.
@@ -81,7 +81,8 @@ nests.
 Only `edit.rs` changes `things`, `links` and `ties`, and it logs each change in `changes`.
 All that one command did shares a `turn`, and `save` makes it say what that was.
 Undo takes back the newest turn not yet taken back, whoever did it, as new changes;
-turns without a row (format 1) are out of its reach. No command shows the history;
+turns without a row (format 1) are out of its reach. Redo takes back the newest undo,
+until another command changes something. No command shows the history;
 it is also there for Communion. `watch` hands a program every change after a number,
 told by the file system, never polling.
 
@@ -104,6 +105,7 @@ bnb move <path> [id] to <path>                a piece by id, a section by name; 
 bnb edit <path> <id> "new text"               a piece by id; `weight=65` for one detail
 bnb edit <path> <section> <name>              rename a section
 bnb undo                                      the last command; again goes further back
+bnb redo                                      what undo took back, until something changes
 bnb completion <shell>
 bnb -h/--help, -v/--version
 ```

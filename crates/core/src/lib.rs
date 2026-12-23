@@ -33,6 +33,6 @@ pub use moving::Moved;
 pub use names::{handle, typed};
 pub use things::Written;
 pub use timeline::{Entry, Timeline};
-pub use undo::Undone;
+pub use undo::Step;
 pub use view::{Line, Shown, Tree};
 pub use watch::{Watch, watch};

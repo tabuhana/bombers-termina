@@ -80,6 +80,84 @@ fn an_undone_move_and_edit_say_where_it_is_again() {
 }
 
 #[test]
+fn a_redone_write_delete_and_edit_say_where_it_is() {
+    let mut session = Session::new();
+    let ids = session.write(&[&["anna", "favorites", "iced coffee"]]);
+    let id = &ids[0];
+    let placed = format!("anna > favorites\n  {id}  iced coffee\n");
+
+    session.say(&["undo"]);
+    assert_eq!(session.say(&["redo"]), format!("Redid the write\n{placed}"));
+    session.write(&[&["delete", "anna", "favorites", id]]);
+    session.say(&["undo"]);
+    assert_eq!(
+        session.say(&["redo"]),
+        format!("Redid the delete\n{placed}")
+    );
+    assert_eq!(session.say(&["get", "favorites"]), "");
+    session.write(&[&["edit", "anna", "favorites", "likes"]]);
+    session.say(&["undo"]);
+    assert_eq!(session.say(&["redo"]), "Redid the edit\nanna\n  likes\n");
+}
+
+#[test]
+fn a_redone_edit_or_move_that_joins_says_so() {
+    let joined = "Joined with the section already there\n";
+    let mut session = Session::new();
+    session.write(&[
+        &["anna", "color", "blue"],
+        &["anna", "colors", "red"],
+        &["edit", "anna", "color", "colors"],
+        &["undo"],
+    ]);
+    assert_eq!(
+        session.say(&["redo"]),
+        format!("Redid the edit\nanna\n  color\n{joined}")
+    );
+    assert_eq!(session.say(&["undo"]), "Undid the edit\nanna\n  color\n");
+
+    session.write(&[
+        &["bob", "color", "green"],
+        &["move", "bob", "color", "to", "anna"],
+        &["undo"],
+    ]);
+    assert_eq!(
+        session.say(&["redo"]),
+        format!("Redid the move\nbob\n  color\n{joined}")
+    );
+}
+
+#[test]
+fn a_redone_link_says_what_was_linked() {
+    let mut session = Session::new();
+    session.write(&[&["learning", "rust"], &["jobs", "+", "learning"]]);
+
+    session.say(&["undo"]);
+    assert_eq!(session.say(&["redo"]), "Redid the link\nlearning\n");
+}
+
+#[test]
+fn redo_with_nothing_undone_says_so() {
+    let mut session = Session::new();
+    assert_eq!(session.say(&["redo"]), "Nothing to redo\n");
+
+    session.write(&[&["biology"]]);
+
+    assert_eq!(session.say(&["redo"]), "Nothing to redo\n");
+}
+
+#[test]
+fn redo_takes_no_words_and_only_counts_first() {
+    assert_eq!(
+        stopped(&["bnb", "redo", "that"]),
+        ErrorKind::UnknownArgument
+    );
+    let mut session = Session::new();
+    session.write(&[&["vim", "redo"]]);
+    assert_eq!(session.say(&["get", "vim"]), "redo\n");
+}
+
+#[test]
 fn undo_takes_no_words_and_only_counts_first() {
     assert_eq!(
         stopped(&["bnb", "undo", "that"]),

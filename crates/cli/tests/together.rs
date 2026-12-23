@@ -120,6 +120,24 @@ fn undo_takes_back_what_another_program_did_and_a_watch_hears_it() {
 }
 
 #[test]
+fn one_program_undoes_and_another_redoes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut things = Things::open(&dir.path().join("termina.db")).unwrap();
+    things
+        .write(&owned(&["log", "mine"]), SystemTime::now())
+        .unwrap();
+
+    bnb(dir.path(), &["undo"]);
+    assert!(things.top().unwrap().is_empty());
+    assert!(things.redo(SystemTime::now()).unwrap().is_some());
+    assert_eq!(get(&things, &["log"]), ["mine"]);
+
+    assert!(things.undo(SystemTime::now()).unwrap().is_some());
+    bnb(dir.path(), &["redo"]);
+    assert_eq!(get(&things, &["log"]), ["mine"]);
+}
+
+#[test]
 fn a_watch_hears_each_change_once_and_in_order() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("termina.db");
