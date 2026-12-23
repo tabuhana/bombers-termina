@@ -2,14 +2,41 @@ use std::ffi::OsString;
 
 use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 
+// Written out, so that each way to use a command has a line. The marks are bold
+// and underlined, as clap's own headings are.
+const HELP: &str = "\
+\x1b[1;4mUsage:\x1b[0m
+  bnb <PATH> <VALUE>              Write something
+  bnb <PATH> + <PATH> <VALUE>     Write it in both places
+  bnb <PATH> + <PATH>             Link two sections
+
+\x1b[1;4mCommands:\x1b[0m
+  bnb view [PATH]                 Look at what is in a section
+  bnb get <PATH>                  Just the text in it
+  bnb search <WORDS>              Find something by its words
+  bnb timeline [PATH]             What you wrote, newest first
+  bnb edit <PATH> <ID> <VALUE>    Reword something
+  bnb edit <PATH> <NAME>          Rename a section
+  bnb move <PATH> [ID] to <PATH>  Move something
+  bnb delete <PATH> <ID>          Delete something
+  bnb delete <PATH> -r            Delete a section and all in it
+  bnb delete <PATH> + <PATH>      Unlink two sections
+  bnb undo                        Take back the last change
+  bnb redo                        Do again what undo took back
+  bnb completion <SHELL>          Set up Tab completion
+
+\x1b[1;4mFlags:\x1b[0m
+  -h, --help                      Print help, also after a command
+  -v, --version                   Print version
+";
+
 #[derive(Parser)]
 #[command(
     name = "bnb",
     version,
     arg_required_else_help = true,
     disable_help_subcommand = true,
-    after_help = "A + between paths writes in both, or links two sections: bnb biology + gardening\n\n\
-                  Use \"bnb <command> --help\" for more about a command."
+    override_help = HELP
 )]
 pub struct Args {
     #[command(subcommand)]
@@ -18,39 +45,55 @@ pub struct Args {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Look at what is under a path
-    View { path: Vec<String> },
-    /// Just the data directly under a path
-    Get {
-        #[arg(required = true)]
+    /// Look at what is in a section, or at everything at the top
+    #[command(override_usage = "bnb view [PATH]")]
+    View {
+        #[arg(hide = true)]
         path: Vec<String>,
     },
-    /// Find by a word, and see where it lives
+    /// Just the text in a section
+    #[command(override_usage = "bnb get <PATH>")]
+    Get {
+        #[arg(required = true, hide = true)]
+        path: Vec<String>,
+    },
+    /// Find something by its words, and see where it is
+    #[command(override_usage = "bnb search <WORDS>")]
     Search {
-        #[arg(required = true)]
+        #[arg(required = true, hide = true)]
         words: Vec<String>,
     },
-    /// What you wrote, in the order it came in
+    /// What you wrote, newest first
+    #[command(override_usage = "bnb timeline [PATH] [--all]")]
     Timeline {
+        #[arg(hide = true)]
         path: Vec<String>,
         /// Every day, not only the latest 7
         #[arg(long)]
         all: bool,
     },
-    /// Take a thing out of a place, or a link away: bnb delete biology + gardening
+    /// Delete something, or unlink two sections
+    #[command(
+        override_usage = "bnb delete <PATH> <ID>\n       bnb delete <PATH> -r\n       bnb delete <PATH> + <PATH>"
+    )]
     Delete {
-        #[arg(required = true)]
+        #[arg(required = true, hide = true)]
         path: Vec<String>,
-        /// A section and everything in it
+        /// A section and all in it
         #[arg(short, long)]
         recursive: bool,
     },
-    /// Move a thing: what, then "to", then where
-    Move { words: Vec<String> },
-    /// Reword or rename: what, then the new text
+    /// Move something to another place; `to top` puts it at the top
+    #[command(override_usage = "bnb move <PATH> [ID] to <PATH>")]
+    Move {
+        #[arg(hide = true)]
+        words: Vec<String>,
+    },
+    /// Reword something, or rename a section
+    #[command(override_usage = "bnb edit <PATH> <ID> <VALUE>\n       bnb edit <PATH> <NAME>")]
     Edit {
         // The new text may start with a dash.
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
         words: Vec<String>,
     },
     /// Take back the last change

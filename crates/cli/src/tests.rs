@@ -658,6 +658,20 @@ fn bnb_alone_and_its_flags_print() {
 }
 
 #[test]
+fn the_help_is_a_line_for_each_way_to_use_it() {
+    let help = command().render_help().to_string();
+
+    assert!(help.starts_with("Usage:\n  bnb <PATH> <VALUE>  "), "{help}");
+    for line in help.lines() {
+        assert!(line.chars().count() < 80, "{line}");
+    }
+    for known in command().get_subcommands() {
+        let start = format!("  bnb {}", known.get_name());
+        assert!(help.lines().any(|line| line.starts_with(&start)), "{start}");
+    }
+}
+
+#[test]
 fn completion_prints_the_line_to_add() {
     assert_eq!(
         Session::new().say(&["completion", "bash"]),
