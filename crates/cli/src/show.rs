@@ -1,214 +1,280 @@
-use std::collections::BTreeSet;
-use std::io::Write;
+use std::io::{Result, Write};
 use std::time::SystemTime;
 
-use anyhow::{Context, Result};
 use jiff::Timestamp;
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use termina_core::store::Store;
-use termina_core::{Change, Id, Note, Notebook, Outline, Page, Version, What, handle, short_id};
+use termina_core::{Deleted, Entry, Line, Moved, Tree, Written, counted, handle};
 
-pub fn page<S: Store>(notebook: &Notebook<S>, out: &mut impl Write, page: &Page) -> Result<()> {
-    let note = &page.note;
-    writeln!(out, "{}", note.name())?;
-    if let Some(kind) = note.kind {
-        writeln!(out, "({})", kind_name(notebook, kind)?)?;
-    }
-    // Without a title the first line is the name, already printed.
-    let named_by_text = usize::from(note.title.is_none());
-    let text = note
-        .body
-        .lines()
-        .skip(named_by_text)
-        .skip_while(|line| line.trim().is_empty());
-    for line in text {
-        if line.is_empty() {
-            writeln!(out)?;
-        } else {
-            writeln!(out, "  {line}")?;
-        }
-    }
-    for section in &page.sections {
-        let heading = section.tag.as_ref().map_or("Other", |tag| &tag.name);
-        writeln!(out, "\n{heading}")?;
-        notes(notebook, out, &section.notes)?;
-    }
-    Ok(())
-}
+// Where a value is cut when it is only being named.
+const CUT: usize = 60;
 
-pub fn outline<S: Store>(
-    notebook: &Notebook<S>,
-    out: &mut impl Write,
-    outline: &Outline,
-) -> Result<()> {
-    if outline.loose.is_empty() && outline.pages.is_empty() {
-        writeln!(out, "No notes yet")?;
-        return Ok(());
-    }
-    let mut gap = "";
-    if !outline.loose.is_empty() {
-        writeln!(out, "Not on any page")?;
-        for note in &outline.loose {
-            writeln!(out, "• {}", note.name())?;
-        }
-        gap = "\n";
-    }
-    let mut seen = BTreeSet::new();
-    let shared: BTreeSet<String> = outline
-        .pages
-        .iter()
-        .map(|page| handle(page.note.name()))
-        .filter(|name| !seen.insert(name.clone()))
-        .collect();
-    for page in &outline.pages {
-        write!(out, "{gap}{}", page.note.name())?;
-        if let Some(kind) = page.note.kind {
-            write!(out, "  ({})", kind_name(notebook, kind)?)?;
-        }
-        if shared.contains(&handle(page.note.name())) {
-            write!(out, "  {}", short_id(page.note.id))?;
-        }
-        writeln!(out)?;
-        for section in &page.sections {
-            let tag = section.tag.as_ref().map_or("Other", |tag| &tag.name);
-            writeln!(out, "  {tag}")?;
-            for note in &section.notes {
-                writeln!(out, "  • {}", note.name())?;
-            }
-        }
-        gap = "\n";
-    }
-    Ok(())
-}
-
-pub fn notes<S: Store>(notebook: &Notebook<S>, out: &mut impl Write, notes: &[Note]) -> Result<()> {
-    for note in notes {
-        let mut lines = note.title.as_deref().into_iter().chain(note.body.lines());
-        if let Some(first) = lines.next() {
-            writeln!(out, "• {first}")?;
-        }
-        for line in lines {
-            writeln!(out, "  {line}")?;
-        }
-        writeln!(out, "  {}", about(notebook, note)?.join(" · "))?;
-    }
-    Ok(())
-}
-
-pub fn names(out: &mut impl Write, notes: &[Note]) -> Result<()> {
-    for note in notes {
-        writeln!(out, "{}  {}", note.name(), short_id(note.id))?;
-    }
-    Ok(())
-}
-
-/// One line for each change.
-pub fn changes(out: &mut impl Write, changes: &[Change]) -> Result<()> {
-    for change in changes {
-        let of = match &change.version {
-            Version::Note(note) => format!("{}  {}", note.name(), short_id(note.id)),
-            Version::Tag(tag) => format!("tag {}", tag.name),
-            Version::Kind(kind) => format!("kind {}", kind.name),
-        };
-        let at = time(change.at())?;
-        writeln!(out, "{at}  {}  {of}", what(change.what))?;
-    }
-    Ok(())
-}
-
-/// A note as each of its changes left it.
-pub fn versions<S: Store>(
-    notebook: &Notebook<S>,
-    out: &mut impl Write,
-    changes: &[Change],
-) -> Result<()> {
-    let mut gap = "";
-    for change in changes {
-        let Version::Note(note) = &change.version else {
-            continue;
-        };
-        let at = time(change.at())?;
-        writeln!(out, "{gap}{at}  {}", what(change.what))?;
-        for line in note.title.as_deref().into_iter().chain(note.body.lines()) {
-            if line.is_empty() {
-                writeln!(out)?;
+pub fn written(out: &mut impl Write, written: &Written) -> Result<()> {
+    match written {
+        Written::Added {
+            paths,
+            id,
+            value,
+            new,
+        } => {
+            let places = places(paths);
+            let value = format!("{}{}", lead(id), short(value));
+            if places.is_empty() {
+                writeln!(out, "{value}")?;
             } else {
-                writeln!(out, "  {line}")?;
+                writeln!(out, "{places}\n  {value}")?;
+            }
+            made(out, new)?;
+        }
+        Written::Already(path) => {
+            writeln!(
+                out,
+                "{} is already there; to look at it: bnb view {}",
+                route(path),
+                typed(path)
+            )?;
+        }
+    }
+    Ok(())
+}
+
+pub fn deleted(out: &mut impl Write, deleted: &Deleted) -> Result<()> {
+    match deleted {
+        Deleted::Piece { place, value } => {
+            writeln!(out, "Deleted from {}\n  {}", place_of(place), short(value))?;
+        }
+        Deleted::Section { path, pieces, kept } => {
+            let inside = match *pieces {
+                0 => String::new(),
+                pieces => format!(" and {} inside", counted(pieces)),
+            };
+            writeln!(out, "Deleted {}{inside}", route(path))?;
+            if !kept.is_empty() {
+                writeln!(out, "Kept, since they are shared: {}", names(kept))?;
             }
         }
-        links(notebook, out, note)?;
-        gap = "\n";
+        Deleted::Taken {
+            place,
+            value,
+            still,
+        } => {
+            let still: Vec<String> = still.iter().map(|path| place_of(path)).collect();
+            writeln!(out, "Taken out of {}\n  {}", place_of(place), short(value))?;
+            writeln!(out, "Still in: {}", still.join(", "))?;
+        }
     }
     Ok(())
 }
 
-// What an old version pointed at may be gone by now.
-fn links<S: Store>(notebook: &Notebook<S>, out: &mut impl Write, note: &Note) -> Result<()> {
-    let gone = || "(deleted)".to_string();
-    if let Some(id) = note.kind {
-        let kind = notebook.kind(id)?.map_or_else(gone, |kind| kind.name);
-        writeln!(out, "  kind: {kind}")?;
+pub fn moved(out: &mut impl Write, moved: &Moved) -> Result<()> {
+    writeln!(out, "Moved to {}", place_of(&moved.path))?;
+    writeln!(out, "  {}{}", lead(&moved.id), short(&moved.value))?;
+    if let Some(joined) = &moved.joined {
+        writeln!(out, "Joined with the {} already there", short(joined))?;
     }
-    let mut pages = Vec::new();
-    for &id in &note.pages {
-        let page = notebook.note(id)?;
-        pages.push(page.map_or_else(gone, |page| page.name().to_string()));
+    made(out, &moved.new)
+}
+
+pub fn top(out: &mut impl Write, width: Option<usize>, lines: &[Line]) -> Result<()> {
+    if lines.is_empty() {
+        writeln!(out, "Nothing yet")?;
     }
-    if !pages.is_empty() {
-        writeln!(out, "  pages: {}", pages.join(", "))?;
-    }
-    let mut tags = Vec::new();
-    for &id in &note.tags {
-        tags.push(notebook.tag(id)?.map_or_else(gone, |tag| tag.name));
-    }
-    if !tags.is_empty() {
-        writeln!(out, "  tags: {}", tags.join(", "))?;
+    for line in lines {
+        text(out, width, 0, &lead(&line.id), &line.value)?;
     }
     Ok(())
 }
 
-fn what(what: What) -> &'static str {
-    match what {
-        What::Start => "start",
-        What::Made => "made",
-        What::Changed => "changed",
-        What::Deleted => "deleted",
+pub fn trees(out: &mut impl Write, width: Option<usize>, trees: &[Tree]) -> Result<()> {
+    for (index, tree) in trees.iter().enumerate() {
+        if index > 0 {
+            writeln!(out)?;
+        }
+        text(
+            out,
+            width,
+            0,
+            "",
+            &with_also(&route(&tree.path), &tree.also),
+        )?;
+        for line in &tree.under {
+            let shown = if line.again {
+                format!("{} …", short(&line.value))
+            } else {
+                with_also(&line.value, &line.also)
+            };
+            text(out, width, line.depth * 2, &lead(&line.id), &shown)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn found(out: &mut impl Write, width: Option<usize>, entries: &[Entry]) -> Result<()> {
+    if entries.is_empty() {
+        writeln!(out, "Nothing found")?;
+    }
+    by_place(out, width, 0, entries)
+}
+
+pub fn day(at: SystemTime, zone: &TimeZone) -> Date {
+    Timestamp::try_from(at)
+        .unwrap_or_default()
+        .to_zoned(zone.clone())
+        .date()
+}
+
+pub fn days(
+    out: &mut impl Write,
+    width: Option<usize>,
+    zone: &TimeZone,
+    entries: &[Entry],
+) -> Result<()> {
+    if entries.is_empty() {
+        writeln!(out, "Nothing yet")?;
+    }
+    let same_day = |a: &Entry, b: &Entry| day(a.at, zone) == day(b.at, zone);
+    for (index, entries) in entries.chunk_by(same_day).enumerate() {
+        if index > 0 {
+            writeln!(out)?;
+        }
+        let day = day(entries[0].at, zone);
+        writeln!(out, "{}", day.strftime("%A, %B %-d, %Y"))?;
+        by_place(out, width, 2, entries)?;
+    }
+    Ok(())
+}
+
+pub fn older(out: &mut impl Write, path: &[String]) -> Result<()> {
+    let mut words = typed(path);
+    if !words.is_empty() {
+        words.push(' ');
+    }
+    writeln!(out, "Older: bnb timeline {words}--all")
+}
+
+// Neighbours in the same place share one heading.
+fn by_place(
+    out: &mut impl Write,
+    width: Option<usize>,
+    indent: usize,
+    entries: &[Entry],
+) -> Result<()> {
+    let mut last = None;
+    for entry in entries {
+        // A thing that is only at the top is its own place line.
+        if entry.places.is_empty() {
+            text(out, width, indent, &lead(&entry.id), &entry.value)?;
+            last = None;
+            continue;
+        }
+        if last != Some(&entry.above) {
+            text(out, width, indent, "", &places(&entry.places))?;
+            last = Some(&entry.above);
+        }
+        text(out, width, indent + 2, &lead(&entry.id), &entry.value)?;
+    }
+    Ok(())
+}
+
+// Line breaks are kept, and every line lines up after the indent and the lead.
+fn text(
+    out: &mut impl Write,
+    width: Option<usize>,
+    indent: usize,
+    lead: &str,
+    text: &str,
+) -> Result<()> {
+    let mut pad = format!("{}{lead}", " ".repeat(indent));
+    let rest = " ".repeat(indent + lead.len());
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            writeln!(out)?;
+            continue;
+        }
+        let parts = match width {
+            Some(width) => textwrap::wrap(line, width.saturating_sub(rest.len()).max(1)),
+            None => vec![line.into()],
+        };
+        for part in parts {
+            writeln!(out, "{pad}{part}")?;
+            pad.clone_from(&rest);
+        }
+    }
+    Ok(())
+}
+
+// What goes before a value: its id, when it has one.
+fn lead(id: &Option<String>) -> String {
+    id.as_ref().map_or_else(String::new, |id| format!("{id}  "))
+}
+
+fn made(out: &mut impl Write, new: &[String]) -> Result<()> {
+    if !new.is_empty() {
+        writeln!(out, "New: {}", names(new))?;
+    }
+    Ok(())
+}
+
+fn names(names: &[String]) -> String {
+    let names: Vec<String> = names.iter().map(|name| short(name)).collect();
+    names.join(", ")
+}
+
+// The first line of a value, cut if long.
+fn short(value: &str) -> String {
+    let mut lines = value.trim().lines();
+    let first = lines.next().unwrap_or_default().trim_end();
+    let cut: String = first.chars().take(CUT).collect();
+    if cut.len() < first.len() || lines.next().is_some() {
+        format!("{cut}…")
+    } else {
+        cut
     }
 }
 
-fn time(at: SystemTime) -> Result<String> {
-    let at = Timestamp::try_from(at)?.to_zoned(TimeZone::system());
-    Ok(at.strftime("%Y-%m-%d %H:%M").to_string())
+fn place_of(path: &[String]) -> String {
+    if path.is_empty() {
+        "the top".to_string()
+    } else {
+        route(path)
+    }
 }
 
-pub fn kind_name<S: Store>(notebook: &Notebook<S>, id: Id) -> Result<String> {
-    let kind = notebook
-        .kind(id)?
-        .context("a note has a kind that isn't there")?;
-    Ok(kind.name)
+fn route(path: &[String]) -> String {
+    let names: Vec<String> = path.iter().map(|name| short(name)).collect();
+    names.join(" > ")
 }
 
-fn about<S: Store>(notebook: &Notebook<S>, note: &Note) -> Result<Vec<String>> {
-    let mut parts = vec![date(note.id)?, short_id(note.id)];
-    if let Some(kind) = note.kind {
-        parts.push(format!("({})", kind_name(notebook, kind)?));
-    }
-    for &id in &note.pages {
-        let page = notebook
-            .note(id)?
-            .context("a note is on a page that isn't there")?;
-        parts.push(page.name().to_string());
-    }
-    for &id in &note.tags {
-        let tag = notebook
-            .tag(id)?
-            .context("a note has a tag that isn't there")?;
-        parts.push(format!("[{}]", tag.name));
-    }
-    Ok(parts)
+fn places(paths: &[Vec<String>]) -> String {
+    let routes: Vec<String> = paths
+        .iter()
+        .filter(|path| !path.is_empty())
+        .map(|path| route(path))
+        .collect();
+    routes.join(" · ")
 }
 
-fn date(id: Id) -> Result<String> {
-    let made = Timestamp::from_millisecond(i64::try_from(id.timestamp_ms())?)?;
-    Ok(made.to_zoned(TimeZone::system()).date().to_string())
+fn with_also(value: &str, also: &[Vec<String>]) -> String {
+    let mut shown = value.trim_end().to_string();
+    for (index, path) in also.iter().enumerate() {
+        let gap = if index == 0 { "  " } else { " " };
+        shown.push_str(&format!("{gap}+ {}", route(path)));
+    }
+    shown
+}
+
+// A path as it can be typed back.
+fn typed(path: &[String]) -> String {
+    let words: Vec<String> = path
+        .iter()
+        .map(|name| {
+            let handle = handle(name);
+            if handle.is_empty() {
+                format!("\"{name}\"")
+            } else {
+                handle
+            }
+        })
+        .collect();
+    words.join(" ")
 }

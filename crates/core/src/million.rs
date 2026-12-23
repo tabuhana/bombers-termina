@@ -1,0 +1,169 @@
+//! How fast it is with a lot in it. Run with:
+//! `cargo test --release -p termina-core a_million_things -- --ignored --nocapture`
+
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::{Things, Written};
+
+const WRITES: u64 = 1_000_000;
+const BATCH: u64 = 10_000;
+const PAYMENTS: u64 = 50_000;
+const APART: Duration = Duration::from_secs(60);
+
+fn owned(words: &[&str]) -> Vec<String> {
+    words.iter().map(|word| word.to_string()).collect()
+}
+
+// 8 areas, 8 topics in each and 6 parts in each topic: 456 places.
+fn place(n: u64) -> [String; 3] {
+    [
+        format!("area{}", n % 8),
+        format!("topic{}", n / 8 % 8),
+        format!("part{}", n / 64 % 6),
+    ]
+}
+
+// Half numbers, half sentences from a few hundred words.
+fn value(n: u64) -> String {
+    if n.is_multiple_of(2) {
+        return (n % 200).to_string();
+    }
+    let word = |i: u64| format!("word{}", (n / 2 * 7 + i * i * 31) % 300);
+    let mut sentence: Vec<String> = (0..6).map(word).collect();
+    if n.is_multiple_of(100_001) {
+        sentence.push("zyzzyvas".to_string());
+    }
+    sentence.join(" ")
+}
+
+fn fill(things: &mut Things, start: SystemTime) {
+    let mut at = start;
+    for batch in 0..WRITES / BATCH {
+        let turn = things.save(|things| {
+            for i in 0..BATCH {
+                let n = batch * BATCH + i;
+                at += APART;
+                let [area, topic, part] = place(n / 3);
+                let words = [area, topic, part, value(n)];
+                things.write_in_turn(&words, at)?;
+                // Every so often a whole part is hung on a second area too.
+                if n % 5_000 == 4_999 {
+                    let [area, topic, part, _] = words;
+                    let other = format!("area{}", (n / 3 + 1) % 8);
+                    // Refused when that area was already given a part of this name.
+                    let words = [area, topic, "+".to_string(), other, part];
+                    let _ = things.write_in_turn(&words, at);
+                }
+            }
+            Ok(())
+        });
+        turn.unwrap();
+    }
+}
+
+fn payment(n: u64) -> [String; 5] {
+    [
+        "bank".to_string(),
+        "account".to_string(),
+        format!("shop=shop{}", n % 200),
+        format!("amount={n}"),
+        format!("date=2026-{:02}-{:02}", n % 12 + 1, n % 28 + 1),
+    ]
+}
+
+// All in one place. Gives when the last was written.
+fn pay(things: &mut Things, start: SystemTime) -> SystemTime {
+    let mut at = start;
+    for batch in 0..PAYMENTS / BATCH {
+        let turn = things.save(|things| {
+            for i in 0..BATCH {
+                at += APART;
+                things.write_in_turn(&payment(batch * BATCH + i), at)?;
+            }
+            Ok(())
+        });
+        turn.unwrap();
+    }
+    at
+}
+
+fn timed<T>(what: &str, run: impl FnOnce() -> T) -> T {
+    let start = Instant::now();
+    let result = run();
+    println!("{what}: {:?}", start.elapsed());
+    result
+}
+
+#[test]
+#[ignore = "fills a few gigabytes and takes a long while"]
+fn a_million_things() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("termina.db");
+    let now = SystemTime::now();
+    let mut things = Things::open(&path).unwrap();
+    timed("filling", || {
+        let paid = pay(&mut things, now - APART * ((WRITES + PAYMENTS) as u32 + 1));
+        fill(&mut things, paid);
+        for reps in ["12", "14", "16"] {
+            let words = owned(&["gym", "monday", "bench", "reps", reps]);
+            things.write(&words, now).unwrap();
+        }
+    });
+    drop(things);
+    // Closed, so all of it is in the one file.
+    let size = std::fs::metadata(&path).unwrap().len();
+    println!("the file: {} MB", size / 1_000_000);
+
+    let mut things = Things::open(&path).unwrap();
+    timed("one write", || {
+        let words = owned(&["area1", "topic2", "part3", "one more"]);
+        things.write(&words, SystemTime::now()).unwrap()
+    });
+    timed("view of a small place", || {
+        things.view(&owned(&["gym"])).unwrap()
+    });
+    timed("get with skipped steps", || {
+        things.get_under(&owned(&["gym", "reps"])).unwrap()
+    });
+    let rare = timed("a rare word", || things.search("zyzzyvas").unwrap());
+    println!("  {} found", rare.len());
+    let common = timed("a common word", || things.search("word7").unwrap());
+    println!("  {} found", common.len());
+    let typo = timed("a typo", || things.search("zyzyvas").unwrap());
+    println!("  {} found", typo.len());
+    let latest = timed("the latest timeline", || {
+        let day = |at: SystemTime| at.duration_since(UNIX_EPOCH).unwrap().as_secs() / 86_400;
+        let first = day(SystemTime::now()) - 6;
+        things.timeline(&[], |at| day(at) >= first).unwrap()
+    });
+    println!("  {} shown", latest.entries.len());
+    let more = timed("one more payment", || {
+        things.write(&payment(PAYMENTS), SystemTime::now()).unwrap()
+    });
+    let Written::Added { id: Some(id), .. } = more else {
+        panic!("a payment has an id");
+    };
+    timed("moving it", || {
+        let words = owned(&["bank", "account", &id, "to", "area1", "topic2", "part3"]);
+        things.move_thing(&words, SystemTime::now()).unwrap()
+    });
+    timed("moving it back", || {
+        let words = owned(&["area1", "topic2", "part3", &id, "to", "bank", "account"]);
+        things.move_thing(&words, SystemTime::now()).unwrap()
+    });
+    timed("deleting it", || {
+        let words = owned(&["bank", "account", &id]);
+        things.delete(&words, false, SystemTime::now()).unwrap()
+    });
+    let amounts = timed("get every amount", || {
+        things.get_under(&owned(&["bank", "amount"])).unwrap()
+    });
+    println!("  {} got", amounts.len());
+    let paid = timed("two words of one payment", || {
+        things.search("shop145 12345").unwrap()
+    });
+    timed("a common and a rare word of one", || {
+        things.search("amount 12345").unwrap()
+    });
+    println!("  {} found", paid.len());
+}

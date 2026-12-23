@@ -1,0 +1,180 @@
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::time::SystemTime;
+
+use crate::delete::Target;
+use crate::names::key;
+use crate::things::Place;
+use crate::{Error, Id, Link, Result, Things};
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Moved {
+    /// Where to; empty is the top.
+    pub path: Vec<String>,
+    /// The shown id, of a piece.
+    pub id: Option<String>,
+    pub value: String,
+    /// The section already there that it became one with.
+    pub joined: Option<String>,
+    /// The steps that had to be made.
+    pub new: Vec<String>,
+}
+
+impl Things {
+    /// Moves what is before `to` in the words to the place after it.
+    pub fn move_thing(&mut self, words: &[String], at: SystemTime) -> Result<Moved> {
+        self.save(|things| things.move_in_turn(words, at))
+    }
+
+    fn move_in_turn(&mut self, words: &[String], at: SystemTime) -> Result<Moved> {
+        let parts: Vec<&[String]> = words.split(|word| word == "to").collect();
+        let [what, to] = parts[..] else {
+            return Err(Error::Move);
+        };
+        // A move takes one link, so `+` has no meaning in it.
+        if what.is_empty() || to.is_empty() || to.iter().any(|word| word == "+") {
+            return Err(Error::Move);
+        }
+        let Target { link, .. } = self.target(what, false)?;
+        let thing = link.below;
+        let value = self.text(thing)?;
+        let moved = self.thing(thing)?;
+
+        let mut new = Vec::new();
+        let Place { above, route, path } = if to.len() == 1 && to[0] == "top" {
+            Place {
+                above: None,
+                route: Vec::new(),
+                path: Vec::new(),
+            }
+        } else if to.iter().any(|word| word.trim().is_empty()) {
+            return Err(Error::Empty);
+        } else {
+            self.walk(to, &mut new, at)?
+        };
+        if above == link.above {
+            return Err(Error::There(value));
+        }
+        let tree: HashSet<Id> = self.tree(thing)?.into_iter().collect();
+        if route.iter().any(|step| tree.contains(step)) {
+            return Err(Error::Inside(value));
+        }
+
+        let mut result = thing;
+        let mut joined = None;
+        if self.above(thing)?.contains(&above) {
+            self.remove_link(link, at)?;
+        } else {
+            let mut same = None;
+            // Sets have no name.
+            if !moved.is_set() {
+                for other in self.named(above, &key(&moved.value))? {
+                    // The top has one thing per name, so there even a piece counts.
+                    if above.is_none() || !self.is_piece(other)? {
+                        same = Some(other);
+                        break;
+                    }
+                }
+            }
+            match same {
+                Some(other) if !self.is_piece(thing)? => {
+                    self.remove_link(link, at)?;
+                    result = self.join(thing, other, at)?;
+                    joined = Some(self.value(result)?);
+                }
+                // A piece can't be joined, nor be a second of its name at the top.
+                Some(_) if above.is_none() => return Err(Error::There(value)),
+                _ => {
+                    let order = self.new_id(at)?;
+                    self.change_link(
+                        Link {
+                            above,
+                            order,
+                            ..link
+                        },
+                        at,
+                    )?;
+                }
+            }
+        }
+        Ok(Moved {
+            path,
+            id: self.shown(result)?,
+            value,
+            joined,
+            new: new.into_iter().map(|(_, name)| name).collect(),
+        })
+    }
+
+    // Makes two sections one, and those of a same name under them. Gives what
+    // `into` ended up as, which loops can make another thing.
+    fn join(&mut self, from: Id, into: Id, at: SystemTime) -> Result<Id> {
+        let mut became: HashMap<Id, Id> = HashMap::new();
+        let now = |became: &HashMap<Id, Id>, mut id: Id| {
+            while let Some(&next) = became.get(&id) {
+                id = next;
+            }
+            id
+        };
+        let mut pairs = VecDeque::from([(from, into)]);
+        while let Some((one, other)) = pairs.pop_front() {
+            let (one, other) = (now(&became, one), now(&became, other));
+            if one == other {
+                continue;
+            }
+            let mut there = HashSet::new();
+            let mut sections = HashMap::new();
+            for below in self.below(Some(other))? {
+                there.insert(below);
+                if !self.is_piece(below)? {
+                    let name = key(&self.value(below)?);
+                    sections.entry(name).or_insert(below);
+                }
+            }
+            for link in self.links_under(Some(one))? {
+                let held = link.below;
+                if held == other || there.contains(&held) {
+                    self.remove_link(link, at)?;
+                    continue;
+                }
+                let section = !self.is_piece(held)?;
+                let name = key(&self.value(held)?);
+                match sections.get(&name) {
+                    Some(&same) if section => {
+                        self.remove_link(link, at)?;
+                        pairs.push_back((held, same));
+                    }
+                    _ => {
+                        let order = self.new_id(at)?;
+                        let moved = Link {
+                            above: Some(other),
+                            order,
+                            ..link
+                        };
+                        self.change_link(moved, at)?;
+                        there.insert(held);
+                        if section {
+                            sections.insert(name, held);
+                        }
+                    }
+                }
+            }
+            let mut already: HashSet<Option<Id>> = self.above(other)?.into_iter().collect();
+            for link in self.links_over(one)? {
+                if link.above == Some(other) || !already.insert(link.above) {
+                    self.remove_link(link, at)?;
+                } else {
+                    self.change_link(
+                        Link {
+                            below: other,
+                            ..link
+                        },
+                        at,
+                    )?;
+                }
+            }
+            self.remove_thing(one, at)?;
+            became.insert(one, other);
+        }
+        Ok(now(&became, into))
+    }
+}

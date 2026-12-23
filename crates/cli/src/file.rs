@@ -1,21 +1,20 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use termina_core::Notebook;
-use termina_core::store::DiskStore;
+use termina_core::Things;
 
-pub fn open() -> Result<Notebook<DiskStore>> {
-    Ok(Notebook::open(DiskStore::open(&path()?)?)?)
-}
-
-fn path() -> Result<PathBuf> {
+pub fn open() -> Result<Things> {
     let folder = match std::env::var_os("BNB_HOME") {
         Some(folder) => PathBuf::from(folder),
         None => dirs::data_dir()
             .context("this machine has no data folder")?
             .join("termina"),
     };
-    std::fs::create_dir_all(&folder)
+    open_in(&folder)
+}
+
+pub fn open_in(folder: &Path) -> Result<Things> {
+    std::fs::create_dir_all(folder)
         .with_context(|| format!("could not make {}", folder.display()))?;
-    Ok(folder.join("notebook.redb"))
+    Ok(Things::open(&folder.join("termina.db"))?)
 }

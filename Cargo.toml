@@ -14,12 +14,13 @@ clap = { version = "4", features = ["derive"] }
 clap_complete = { version = "4", features = ["unstable-dynamic"] }
 dirs = "6"
 jiff = "0.2"
-postcard = { version = "1", features = ["alloc"] }
-redb = "3"
-serde = { version = "1", features = ["derive"] }
+notify = "9"
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "cache"] }
 tempfile = "3"
+terminal_size = "0.4"
+textwrap = { version = "0.16", default-features = false, features = ["unicode-width"] }
 thiserror = "2"
-ulid = { version = "1", features = ["serde"] }
+ulid = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

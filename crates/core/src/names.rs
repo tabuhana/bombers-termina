@@ -1,40 +1,7 @@
-use crate::Id;
+const KEY_LENGTH: usize = 64;
 
-// Words the commands use, so none can be a kind or a shorthand note.
-const RESERVED: [&str; 16] = [
-    "create",
-    "edit",
-    "delete",
-    "rename",
-    "view",
-    "history",
-    "list",
-    "search",
-    "export",
-    "completion",
-    "help",
-    "tag",
-    "tags",
-    "kind",
-    "kinds",
-    "word",
-];
-
-pub fn is_reserved(name: &str) -> bool {
-    RESERVED.contains(&handle(name).as_str())
-}
-
-pub fn clean(name: &str) -> Option<String> {
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!name.is_empty()).then_some(name)
-}
-
-pub fn fold(name: &str) -> String {
-    clean(name).unwrap_or_default().to_lowercase()
-}
-
-/// How a name is typed and indexed: "Sam Willson" is `sam-willson`. Empty
-/// when the name holds no letter or number.
+/// How a name is typed: "Sam Willson" is `sam-willson`. Empty when the name
+/// holds no letter or number.
 pub fn handle(name: &str) -> String {
     name.split(|c: char| !c.is_alphanumeric())
         .filter(|run| !run.is_empty())
@@ -49,6 +16,33 @@ pub fn handle(name: &str) -> String {
         .join("-")
 }
 
+pub fn fold(name: &str) -> String {
+    name.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// What two names share when they are the same name.
+pub fn key(name: &str) -> String {
+    let mut key = handle(name);
+    if key.is_empty() {
+        key = fold(name);
+    }
+    if key.chars().count() <= KEY_LENGTH {
+        return key;
+    }
+    let start: String = key.chars().take(KEY_LENGTH).collect();
+    format!("{start}#{:016x}", hash(&key))
+}
+
+// FNV-1a: saved names hold it, so it can never change.
+fn hash(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
 pub fn words(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
@@ -56,41 +50,38 @@ pub fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
-pub fn short_id(id: Id) -> String {
-    let id = id.to_string().to_lowercase();
-    id[id.len() - 6..].to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn clean_squeezes_spaces() {
-        assert_eq!(clean("  gift   ideas "), Some("gift ideas".to_string()));
-        assert_eq!(clean("   "), None);
-    }
-
-    #[test]
-    fn fold_ignores_case_and_spacing() {
-        assert_eq!(fold(" Gift  Ideas"), fold("gift ideas"));
-    }
-
-    #[test]
     fn a_handle_is_lowercase_with_hyphens() {
         assert_eq!(handle("Sam Willson"), "sam-willson");
-        assert_eq!(handle("sam-willson"), "sam-willson");
-        assert_eq!(handle("gift ideas"), "gift-ideas");
         assert_eq!(handle("  Gift--Ideas! "), "gift-ideas");
         assert_eq!(handle("José's 2nd"), "josé-s-2nd");
         assert_eq!(handle(&handle("İzmir")), handle("İzmir"));
+        assert_eq!(handle("!!!"), "");
     }
 
     #[test]
-    fn a_name_with_no_letter_or_number_has_no_handle() {
-        assert_eq!(handle("!!!"), "");
-        assert_eq!(handle(" 🎁 - 🎄 "), "");
-        assert_eq!(handle(""), "");
+    fn a_name_of_only_symbols_keeps_its_folded_text_as_key() {
+        assert_eq!(key(" ?!  ? "), "?! ?");
+        assert_eq!(key("Gift Ideas"), "gift-ideas");
+    }
+
+    #[test]
+    fn a_long_name_has_a_short_key_that_tells_it_apart() {
+        let one = "a".repeat(100);
+        let other = format!("{one}b");
+
+        assert_eq!(key(&one).chars().count(), KEY_LENGTH + 17);
+        assert_ne!(key(&one), key(&other));
+        assert_eq!(key(&one), key(&one.to_uppercase()));
+    }
+
+    #[test]
+    fn the_hash_never_changes() {
+        assert_eq!(hash("a"), 0xaf63_dc4c_8601_ec8c);
     }
 
     #[test]
@@ -99,12 +90,5 @@ mod tests {
             words("Loves lavender, the ones!"),
             ["loves", "lavender", "the", "ones"]
         );
-    }
-
-    #[test]
-    fn a_short_id_is_the_end_of_the_id() {
-        let id = Id::new();
-        assert_eq!(short_id(id).len(), 6);
-        assert!(id.to_string().to_lowercase().ends_with(&short_id(id)));
     }
 }

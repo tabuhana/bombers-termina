@@ -1,84 +1,630 @@
-use clap::error::ErrorKind;
-use termina_core::store::MemoryStore;
-use termina_core::{Notebook, is_reserved};
+mod delete;
+mod details;
+mod moving;
 
-use crate::args::{Args, command, parse};
-use crate::run::run;
+use std::time::{Duration, SystemTime};
+
+use clap::error::ErrorKind;
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use termina_core::Things;
+
+use crate::args::{command, parse};
+use crate::file;
+use crate::run::{Env, run};
+
+const DAY: Duration = Duration::from_secs(86_400);
 
 struct Session {
-    notebook: Notebook<MemoryStore>,
+    things: Things,
+    env: Env,
 }
 
 impl Session {
     fn new() -> Self {
+        Self::on(Things::in_memory().unwrap())
+    }
+
+    // Noon on Tuesday the 22nd of December 2026.
+    fn on(things: Things) -> Self {
+        let noon: Timestamp = "2026-12-22T12:00:00Z".parse().unwrap();
         Self {
-            notebook: Notebook::open(MemoryStore::default()).unwrap(),
+            things,
+            env: Env {
+                width: None,
+                zone: TimeZone::UTC,
+                now: SystemTime::from(noon),
+            },
         }
     }
 
     fn say(&mut self, words: &[&str]) -> String {
+        let command = parse(std::iter::once("bnb").chain(words.iter().copied()))
+            .unwrap_or_else(|error| panic!("{error}"));
         let mut out = Vec::new();
-        let done = parse(std::iter::once("bnb").chain(words.iter().copied()))
-            .and_then(Args::into_command)
-            .and_then(|command| run(command, &mut self.notebook, &mut out));
-        match done {
-            Ok(()) => masked(&String::from_utf8(out).unwrap()),
+        match run(command, &mut self.things, &self.env, &mut out) {
+            Ok(()) => String::from_utf8(out).unwrap(),
             Err(error) => format!("error: {error}\n"),
         }
     }
 
-    fn person(&mut self, name: &str) -> String {
-        last_word(&self.say(&["create", name, "-k", "person"]))
+    // Gives the id each line printed, empty where it printed none.
+    fn write(&mut self, lines: &[&[&str]]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|words| {
+                let said = self.say(words);
+                assert!(!said.starts_with("error"), "{said}");
+                id_in(&said)
+            })
+            .collect()
     }
 }
 
-fn masked(text: &str) -> String {
-    let mut lines = String::new();
-    for line in text.lines() {
-        if let Some(rest) = after_time(line) {
-            lines.push_str(&format!("TIME{rest}\n"));
-            continue;
-        }
-        let parts = line
-            .strip_prefix("  ")
-            .and_then(|rest| rest.split_once(" · "));
-        match parts {
-            Some((date, rest)) if is_date(date) => {
-                lines.push_str(&format!("  DATE · ID{}\n", &rest[6..]));
-            }
-            _ => lines.push_str(&format!("{line}\n")),
-        }
+// The id printed before a value: what comes before the first two spaces.
+fn id_in(said: &str) -> String {
+    let id = said
+        .lines()
+        .find_map(|line| line.trim_start().split_once("  "))
+        .map_or("", |(id, _)| id);
+    assert!(id.is_empty() || id.len() == 6, "{said}");
+    id.to_string()
+}
+
+fn workout() -> Session {
+    let mut session = Session::new();
+    session.write(&[
+        &["workout", "monday", "bench", "reps", "12"],
+        &["workout", "monday", "bench", "reps", "14"],
+    ]);
+    session
+}
+
+#[test]
+fn writing_shows_the_path_the_value_and_the_new_steps() {
+    let mut session = Session::new();
+    session.write(&[&["workout", "monday", "x"]]);
+
+    let said = session.say(&["Workout", "Monday", "bench", "reps", "12"]);
+    let id = id_in(&said);
+    assert_eq!(
+        said,
+        format!("workout > monday > bench > reps\n  {id}  12\nNew: bench, reps\n")
+    );
+    let said = session.say(&["workout", "monday", "bench", "reps", "12"]);
+    let id = id_in(&said);
+    assert_eq!(
+        said,
+        format!("workout > monday > bench > reps\n  {id}  12\n")
+    );
+    let said = session.say(&["biology"]);
+    assert_eq!(said, format!("{}  biology\n", id_in(&said)));
+}
+
+#[test]
+fn names_match_without_capitals_spaces_or_punctuation() {
+    let mut session = Session::new();
+    let candles = session.write(&[&["Gift Ideas", "candles"]]);
+
+    let said = session.say(&["gift-ideas!", "socks"]);
+    let socks = id_in(&said);
+    assert_eq!(said, format!("Gift Ideas\n  {socks}  socks\n"));
+    assert_eq!(
+        session.say(&["view", "GIFT ideas"]),
+        format!("Gift Ideas\n  {}  candles\n  {socks}  socks\n", candles[0])
+    );
+}
+
+#[test]
+fn a_step_is_only_looked_for_under_the_one_before() {
+    let mut session = workout();
+
+    let said = session.say(&["bench", "10"]);
+    assert_eq!(said, format!("bench\n  {}  10\nNew: bench\n", id_in(&said)));
+}
+
+#[test]
+fn a_value_that_holds_things_names_that_place() {
+    let mut session = Session::new();
+    session.write(&[&["programming", "rust", "book"]]);
+
+    assert_eq!(
+        session.say(&["programming", "Rust"]),
+        "programming > rust is already there; to look at it: bnb view programming rust\n"
+    );
+    assert_eq!(session.say(&["get", "programming"]), "rust\n");
+}
+
+#[test]
+fn the_top_has_one_thing_per_name() {
+    let mut session = Session::new();
+    let ids = session.write(&[&["biology"]]);
+
+    assert_eq!(
+        session.say(&["Biology"]),
+        "biology is already there; to look at it: bnb view biology\n"
+    );
+    assert_eq!(session.say(&["view"]), format!("{}  biology\n", ids[0]));
+}
+
+#[test]
+fn a_step_prefers_the_thing_that_holds_things() {
+    let mut session = Session::new();
+    let ids = session.write(&[
+        &["log", "calm"],
+        &["log", "calm"],
+        &["log", "calm", "why", "rain"],
+        &["log", "calm", "when", "night"],
+    ]);
+    let [_, calm, rain, night] = &ids[..] else {
+        panic!("{ids:?}");
+    };
+
+    assert_eq!(
+        session.say(&["view", "log"]),
+        format!(
+            "log\n  calm\n    why\n      {rain}  rain\n    when\n      {night}  night\n  {calm}  calm\n"
+        )
+    );
+}
+
+#[test]
+fn plus_writes_one_thing_in_two_places() {
+    let mut session = Session::new();
+
+    let said = session.say(&["science", "biology", "+", "hobbies", "gardening", "x"]);
+    let x = id_in(&said);
+    assert_eq!(
+        said,
+        format!(
+            "science > biology · hobbies > gardening\n  {x}  x\nNew: science, biology, hobbies, gardening\n"
+        )
+    );
+    assert_eq!(
+        session.say(&["view", "biology"]),
+        format!("science > biology\n  {x}  x  + hobbies > gardening\n")
+    );
+    assert_eq!(session.say(&["timeline"]).matches("  x\n").count(), 1);
+}
+
+#[test]
+fn plus_hangs_an_existing_place_on_the_others() {
+    let mut session = Session::new();
+    session.write(&[&["learning", "programming", "rust"]]);
+
+    assert_eq!(
+        session.say(&["learning", "+", "jobs", "programming"]),
+        "learning · jobs\n  programming\nNew: jobs\n"
+    );
+    session.write(&[&["jobs", "programming", "apply"]]);
+    assert_eq!(
+        session.say(&["get", "learning", "programming"]),
+        "rust\napply\n"
+    );
+}
+
+#[test]
+fn plus_hangs_a_thing_at_the_top_somewhere_else_too() {
+    let mut session = Session::new();
+    let ids = session.write(&[&["programming", "rust", "Owns its data."]]);
+
+    assert_eq!(
+        session.say(&["jobs", "+", "programming"]),
+        "jobs\n  programming\nNew: jobs\n"
+    );
+    assert_eq!(
+        session.say(&["view", "jobs"]),
+        format!(
+            "jobs\n  programming\n    rust\n      {}  Owns its data.\n",
+            ids[0]
+        )
+    );
+    assert_eq!(session.say(&["view"]), "programming\njobs\n");
+}
+
+#[test]
+fn plus_refuses_two_different_places_and_writes_nothing() {
+    let mut session = Session::new();
+    session.write(&[
+        &["programming", "projects", "a"],
+        &["design", "projects", "b"],
+    ]);
+
+    assert_eq!(
+        session.say(&["programming", "+", "new", "+", "design", "projects"]),
+        "error: programming and design each have their own projects\n"
+    );
+    assert_eq!(session.say(&["view"]), "programming\ndesign\n");
+}
+
+#[test]
+fn plus_says_when_it_already_hangs_everywhere() {
+    let mut session = Session::new();
+    session.write(&[
+        &["learning", "programming", "rust"],
+        &["learning", "+", "jobs", "programming"],
+    ]);
+
+    assert_eq!(
+        session.say(&["learning", "+", "jobs", "programming"]),
+        "programming is already there; to look at it: bnb view programming\n"
+    );
+}
+
+#[test]
+fn plus_goes_between_two_places() {
+    let mut session = Session::new();
+    let wrong = "error: + goes between two places: bnb biology + gardening \"...\"\n";
+
+    for words in [
+        &["+", "biology", "x"][..],
+        &["biology", "x", "+"],
+        &["biology", "+", "+", "x"],
+    ] {
+        assert_eq!(session.say(words), wrong);
     }
-    lines
+    assert_eq!(session.say(&["view"]), "Nothing yet\n");
 }
 
-fn is_date(text: &str) -> bool {
-    text.len() == 10
-        && text.chars().enumerate().all(|(i, c)| match i {
-            4 | 7 => c == '-',
-            _ => c.is_ascii_digit(),
-        })
+#[test]
+fn an_empty_word_is_refused() {
+    let mut session = Session::new();
+
+    for words in [&["biology", "   "][..], &["", "x"]] {
+        assert_eq!(
+            session.say(words),
+            "error: an empty word can't be written\n"
+        );
+    }
+    assert_eq!(session.say(&["view"]), "Nothing yet\n");
 }
 
-// What follows the date and time a history line starts with.
-fn after_time(line: &str) -> Option<&str> {
-    let (date, clock) = line.get(..16)?.split_once(' ')?;
-    let clock_is_a_time = clock.len() == 5
-        && clock.chars().enumerate().all(|(i, c)| match i {
-            2 => c == ':',
-            _ => c.is_ascii_digit(),
-        });
-    (is_date(date) && clock_is_a_time).then(|| &line[16..])
+#[test]
+fn values_keep_dashes_and_line_breaks() {
+    let mut session = Session::new();
+    let ids = session.write(&[
+        &["list", "- buy milk"],
+        &["list", "-5"],
+        &["list", "--help"],
+    ]);
+
+    let said = session.say(&["list", "one\ntwo"]);
+    let one = id_in(&said);
+    assert_eq!(said, format!("list\n  {one}  one…\n"));
+    assert_eq!(
+        session.say(&["get", "list"]),
+        "- buy milk\n-5\n--help\none\ntwo\n"
+    );
+    assert_eq!(
+        session.say(&["view", "list"]),
+        format!(
+            "list\n  {}  - buy milk\n  {}  -5\n  {}  --help\n  {one}  one\n          two\n",
+            ids[0], ids[1], ids[2]
+        )
+    );
 }
 
-fn last_word(said: &str) -> String {
-    said.lines()
-        .next()
-        .unwrap()
-        .split_whitespace()
-        .last()
-        .unwrap()
-        .to_string()
+#[test]
+fn a_long_value_is_cut_when_written() {
+    let mut session = Session::new();
+    let long = "a".repeat(70);
+
+    let said = session.say(&["notes", &long]);
+    let id = id_in(&said);
+    assert_eq!(
+        said,
+        format!("notes\n  {id}  {}…\nNew: notes\n", "a".repeat(60))
+    );
+}
+
+#[test]
+fn command_words_only_count_first() {
+    let mut session = Session::new();
+
+    let said = session.say(&["design", "view", "x"]);
+    let x = id_in(&said);
+    assert_eq!(
+        said,
+        format!("design > view\n  {x}  x\nNew: design, view\n")
+    );
+    let said = session.say(&["help"]);
+    assert_eq!(said, format!("{}  help\n", id_in(&said)));
+}
+
+#[test]
+fn view_is_a_ladder() {
+    let mut session = Session::new();
+    let ids = session.write(&[
+        &["workout", "monday", "bench", "reps", "12"],
+        &["workout", "monday", "bench", "reps", "14"],
+    ]);
+
+    assert_eq!(
+        session.say(&["view", "workout"]),
+        format!(
+            "workout\n  monday\n    bench\n      reps\n        {}  12\n        {}  14\n",
+            ids[0], ids[1]
+        )
+    );
+}
+
+#[test]
+fn view_shows_each_match_with_its_full_path() {
+    let mut session = Session::new();
+    let ids = session.write(&[
+        &["programming", "projects", "a"],
+        &["design", "projects", "b"],
+    ]);
+
+    assert_eq!(
+        session.say(&["view", "projects"]),
+        format!(
+            "programming > projects\n  {}  a\n\ndesign > projects\n  {}  b\n",
+            ids[0], ids[1]
+        )
+    );
+    assert_eq!(
+        session.say(&["view", "design", "projects"]),
+        format!("design > projects\n  {}  b\n", ids[1])
+    );
+}
+
+#[test]
+fn view_says_where_else_a_thing_hangs() {
+    let mut session = Session::new();
+    let ids = session.write(&[&[
+        "biology",
+        "+",
+        "gardening",
+        "Plants make sugar out of sunlight.",
+    ]]);
+
+    assert_eq!(
+        session.say(&["view", "biology"]),
+        format!(
+            "biology\n  {}  Plants make sugar out of sunlight.  + gardening\n",
+            ids[0]
+        )
+    );
+    assert_eq!(
+        session.say(&["view", "gardening", "plants make sugar out of sunlight"]),
+        "gardening > Plants make sugar out of sunlight.  + biology\n"
+    );
+}
+
+#[test]
+fn a_loop_is_not_opened_again() {
+    let mut session = Session::new();
+    let ids = session.write(&[
+        &["programming", "video editing", "x"],
+        &["programming", "video editing", "+", "programming"],
+    ]);
+    let x = &ids[0];
+
+    assert_eq!(
+        session.say(&["view", "programming"]),
+        format!("programming  + video editing\n  video editing\n    {x}  x\n    programming …\n")
+    );
+    assert_eq!(
+        session.say(&["view", "video", "x"]),
+        "error: nothing at video > x\n"
+    );
+    assert_eq!(
+        session.say(&["get", "video editing", "programming"]),
+        "video editing\n"
+    );
+    assert_eq!(
+        session.say(&["get", "programming", "video editing"]),
+        "x\nprogramming\n"
+    );
+    // Climbing never goes back into the thing it started from.
+    assert_eq!(
+        session.say(&["get", "programming", "video editing", "programming"]),
+        "error: nothing at programming > video editing > programming\n"
+    );
+    assert_eq!(
+        session.say(&["timeline", "programming"]),
+        format!("Tuesday, December 22, 2026\n  programming > video editing\n    {x}  x\n")
+    );
+    assert_eq!(
+        session.say(&["search", "x"]),
+        format!("programming > video editing\n  {x}  x\n")
+    );
+}
+
+#[test]
+fn text_is_wrapped_to_the_terminal_and_keeps_its_indent() {
+    let mut session = Session::new();
+    let ids = session.write(&[&["notes", "plants make sugar out of sunlight\nand air"]]);
+    // The id and its two spaces take eight of these.
+    session.env.width = Some(28);
+
+    let under = " ".repeat(10);
+    assert_eq!(
+        session.say(&["view", "notes"]),
+        format!(
+            "notes\n  {}  plants make sugar\n{under}out of sunlight\n{under}and air\n",
+            ids[0]
+        )
+    );
+    assert_eq!(
+        session.say(&["get", "notes"]),
+        "plants make sugar out of sunlight\nand air\n"
+    );
+}
+
+#[test]
+fn view_alone_names_the_top() {
+    let mut session = Session::new();
+    assert_eq!(session.say(&["view"]), "Nothing yet\n");
+
+    let ids = session.write(&[&["workout", "reps", "12"], &["biology"]]);
+
+    assert_eq!(
+        session.say(&["view"]),
+        format!("workout\n{}  biology\n", ids[1])
+    );
+}
+
+#[test]
+fn any_step_of_a_path_may_be_left_out() {
+    let mut session = workout();
+    session.write(&[&["workout", "friday", "bench", "reps", "10"]]);
+
+    for path in [
+        &["workout", "bench", "reps"][..],
+        &["bench", "reps"],
+        &["workout", "reps"],
+        &["reps"],
+    ] {
+        let words: Vec<&str> = ["get"].iter().chain(path).copied().collect();
+        assert_eq!(session.say(&words), "12\n14\n10\n");
+    }
+    assert_eq!(session.say(&["get", "friday", "reps"]), "10\n");
+    assert_eq!(
+        session.say(&["get", "reps", "workout"]),
+        "error: nothing at reps > workout\n"
+    );
+    assert_eq!(
+        session.say(&["view", "workout", "bench", "repz"]),
+        "error: nothing at workout > bench > repz\n"
+    );
+}
+
+#[test]
+fn get_of_a_thing_with_nothing_under_prints_nothing() {
+    assert_eq!(workout().say(&["get", "reps", "12"]), "");
+}
+
+#[test]
+fn names_of_only_symbols_match_by_their_text() {
+    let mut session = Session::new();
+    session.write(&[&["?!", "what"], &["/", "root"], &["//", "comment"]]);
+
+    assert_eq!(session.say(&["get", "?!"]), "what\n");
+    assert_eq!(session.say(&["get", "/"]), "root\n");
+    assert_eq!(
+        session.say(&["?!"]),
+        "?! is already there; to look at it: bnb view \"?!\"\n"
+    );
+}
+
+#[test]
+fn the_timeline_is_what_was_written_newest_first_by_place() {
+    let mut session = Session::new();
+    let ids = session.write(&[
+        &["workout", "monday", "bench", "reps", "12"],
+        &["workout", "monday", "bench", "reps", "14"],
+        &[
+            "biology",
+            "+",
+            "gardening",
+            "Plants make sugar out of sunlight.",
+        ],
+    ]);
+    let [first, second, plants] = &ids[..] else {
+        panic!("{ids:?}");
+    };
+
+    assert_eq!(
+        session.say(&["timeline"]),
+        format!(
+            "Tuesday, December 22, 2026\n  biology · gardening\n    {plants}  Plants make sugar out of sunlight.\n  workout > monday > bench > reps\n    {second}  14\n    {first}  12\n"
+        )
+    );
+    assert_eq!(
+        session.say(&["timeline", "gardening"]),
+        format!(
+            "Tuesday, December 22, 2026\n  biology · gardening\n    {plants}  Plants make sugar out of sunlight.\n"
+        )
+    );
+}
+
+#[test]
+fn the_timeline_shows_the_latest_seven_days() {
+    let mut session = Session::new();
+    let mut ids = Vec::new();
+    for day in 1..=8 {
+        ids.extend(session.write(&[&["log", &format!("day {day}")]]));
+        session.env.now += DAY;
+    }
+    let day = |day: usize| format!("    {}  day {day}\n", ids[day - 1]);
+
+    let latest = session.say(&["timeline"]);
+    assert!(latest.starts_with(&format!(
+        "Tuesday, December 29, 2026\n  log\n{}\nMonday, December 28, 2026\n  log\n{}",
+        day(8),
+        day(7)
+    )));
+    assert!(latest.ends_with(&format!("{}Older: bnb timeline --all\n", day(2))));
+    assert!(
+        session
+            .say(&["timeline", "log"])
+            .ends_with(&format!("{}Older: bnb timeline log --all\n", day(2)))
+    );
+    assert!(
+        session
+            .say(&["timeline", "--all"])
+            .ends_with(&format!("Tuesday, December 22, 2026\n  log\n{}", day(1)))
+    );
+    assert!(
+        session
+            .say(&["timeline", "log", "--all"])
+            .ends_with(&day(1))
+    );
+}
+
+#[test]
+fn search_needs_every_word_whole_or_as_a_start() {
+    let mut session = Session::new();
+    let ids = session.write(&[
+        &["sam", "Loves lavender candles"],
+        &["sam", "Bought candles"],
+        &["lavender"],
+    ]);
+    let loves = format!("sam\n  {}  Loves lavender candles\n", ids[0]);
+
+    assert_eq!(session.say(&["search", "cand", "lavender"]), loves);
+    assert_eq!(
+        session.say(&["search", "lav"]),
+        format!("{}  lavender\n{loves}", ids[2])
+    );
+    assert_eq!(session.say(&["search", "piano"]), "Nothing found\n");
+    assert_eq!(session.say(&["search", "!!"]), "Nothing found\n");
+}
+
+#[test]
+fn search_forgives_typos_only_when_nothing_matches() {
+    let mut session = Session::new();
+    let ids = session.write(&[&["notes", "a cart"], &["notes", "a card"]]);
+    let [cart, card] = &ids[..] else {
+        panic!("{ids:?}");
+    };
+
+    assert_eq!(
+        session.say(&["search", "card"]),
+        format!("notes\n  {card}  a card\n")
+    );
+    assert_eq!(
+        session.say(&["search", "carf"]),
+        format!("notes\n  {card}  a card\n  {cart}  a cart\n")
+    );
+}
+
+#[test]
+fn everything_is_there_after_reopening_and_the_notebook_is_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let notebook = dir.path().join("notebook.redb");
+    std::fs::write(&notebook, b"the old notebook").unwrap();
+    let mut session = Session::on(file::open_in(dir.path()).unwrap());
+    session.write(&[&["workout", "reps", "12"]]);
+    drop(session);
+
+    let mut session = Session::on(file::open_in(dir.path()).unwrap());
+
+    assert_eq!(session.say(&["get", "reps"]), "12\n");
+    assert!(dir.path().join("termina.db").exists());
+    assert_eq!(std::fs::read(&notebook).unwrap(), b"the old notebook");
 }
 
 #[test]
@@ -86,822 +632,28 @@ fn the_commands_are_well_formed() {
     command().debug_assert();
 }
 
-#[test]
-fn help_has_no_tagline() {
-    assert_eq!(command().get_about(), None);
+fn stopped(words: &[&str]) -> ErrorKind {
+    command().try_get_matches_from(words).unwrap_err().kind()
 }
 
 #[test]
-fn one_word_is_short_for_create() {
-    let mut bnb = Session::new();
-    bnb.person("Karolane");
-
-    let said = bnb.say(&["baby", "-p", "karolane", "-t", "nicknames"]);
-    let id = last_word(&said);
-    assert_eq!(said, format!("Saved \"baby\"  {id}\nNew tag: nicknames\n"));
+fn bnb_alone_and_its_flags_print() {
     assert_eq!(
-        bnb.say(&["view", "karolane"]),
-        "Karolane\n(person)\n\nnicknames\n\
-         • baby\n  DATE · ID · Karolane · [nicknames]\n"
+        stopped(&["bnb"]),
+        ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
     );
-}
-
-#[test]
-fn a_command_word_runs_the_command_unless_created() {
-    let mut bnb = Session::new();
-
-    assert_eq!(bnb.say(&["search", "word", "x"]), "Nothing found\n");
-
-    for word in ["search", "tags"] {
-        let said = bnb.say(&["create", word]);
-        let id = last_word(&said);
-        assert_eq!(said, format!("Saved \"{word}\"  {id}\n"));
-        assert_eq!(bnb.say(&["view", word]), format!("{word}\n"));
+    for flag in ["-h", "--help"] {
+        assert_eq!(stopped(&["bnb", flag]), ErrorKind::DisplayHelp);
     }
-}
-
-#[test]
-fn the_shorthand_refuses_a_reserved_word() {
-    let mut bnb = Session::new();
-    bnb.person("Sam");
-
-    for (words, word) in [
-        (&["tags", "-p", "sam"][..], "tags"),
-        (&["Kinds"], "Kinds"),
-        (&["kind"], "kind"),
-        (&["word"], "word"),
-        (&["-p", "sam", "search"], "search"),
-    ] {
-        assert_eq!(
-            bnb.say(words),
-            format!(
-                "error: {word} is a word bnb uses; \
-                 to make a note of it: bnb create \"{word}\"\n"
-            )
-        );
-    }
-    assert_eq!(bnb.say(&["view", "Sam"]), "Sam\n(person)\n");
-}
-
-fn assert_reserved(commands: &clap::Command) {
-    for sub in commands.get_subcommands() {
-        assert!(is_reserved(sub.get_name()), "{}", sub.get_name());
-        assert_reserved(sub);
-    }
-}
-
-#[test]
-fn every_command_word_is_reserved() {
-    let mut commands = command();
-    commands.build();
-
-    assert_reserved(&commands);
-}
-
-#[test]
-fn loose_words_are_asked_to_be_quoted() {
-    let mut bnb = Session::new();
-    let hint = "error: put a note with spaces in quotes: bnb \"likes coffee\"\n";
-
-    for words in [
-        &["likes", "coffee"][..],
-        &["likes", "coffee", "-p", "sam"],
-        &["likes", "-t", "gifts", "coffee"],
-        &["-p", "sam", "likes", "coffee"],
-    ] {
-        assert_eq!(bnb.say(words), hint, "{words:?}");
-    }
-    assert_eq!(bnb.say(&["list"]), "No notes yet\n");
-}
-
-#[test]
-fn the_shorthand_never_makes_a_kind() {
-    let mut bnb = Session::new();
-
-    assert_eq!(
-        bnb.say(&["kind", "book"]),
-        "error: no command called kind; to make a kind: bnb create kind \"book\"\n"
-    );
-    assert_eq!(
-        bnb.say(&["kind", "science", "fiction"]),
-        "error: no command called kind; to make a kind: bnb create kind \"science-fiction\"\n"
-    );
-    assert!(bnb.say(&["kind book"]).starts_with("Saved \"kind book\"  "));
-    assert_eq!(bnb.say(&["list", "kinds"]), "person\n");
-    assert!(
-        bnb.say(&["Sam Willson", "-k", "person"])
-            .starts_with("Saved ")
-    );
-}
-
-#[test]
-fn text_with_a_space_is_short_for_create() {
-    let mut bnb = Session::new();
-    bnb.person("Sam Willson");
-
-    let said = bnb.say(&["likes coffee", "-p", "sam-willson", "-t", "gift-ideas"]);
-    assert!(
-        said.starts_with("Saved \"likes coffee\"  ") && said.ends_with("\nNew tag: gift-ideas\n"),
-        "{said}"
-    );
-    assert_eq!(
-        bnb.say(&["view", "sam-willson"]),
-        "Sam Willson\n(person)\n\ngift-ideas\n\
-         • likes coffee\n  DATE · ID · Sam Willson · [gift-ideas]\n"
-    );
-}
-
-#[test]
-fn bnb_alone_prints_help() {
-    let (kind, help) = shown(&["bnb"]);
-
-    assert_eq!(kind, ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand);
-    assert!(help.contains("\nFlags:\n"), "{help}");
-}
-
-fn shown(words: &[&str]) -> (ErrorKind, String) {
-    let error = command().try_get_matches_from(words).unwrap_err();
-    (error.kind(), error.to_string())
-}
-
-#[test]
-fn root_help_is_the_same_however_asked_and_leaves_out_the_shorthand() {
-    let (_, help) = shown(&["bnb", "--help"]);
-    for words in [&["bnb", "-h"][..], &["bnb", "help"]] {
-        assert_eq!(shown(words).1, help, "{words:?}");
-    }
-
-    assert_eq!(help.matches("Usage:").count(), 1, "{help}");
-    assert!(help.contains("Usage: bnb <COMMAND>\n\n"), "{help}");
-    for absent in ["Arguments:", "--title", "--kind", "--page", "--tag"] {
-        assert!(!help.contains(absent), "{absent}: {help}");
-    }
-    assert!(help.contains("-v, --version"), "{help}");
-    assert!(
-        help.trim_end()
-            .ends_with("Use \"bnb <command> --help\" for more about a command."),
-        "{help}"
-    );
-}
-
-#[test]
-fn create_help_still_lists_its_flags() {
-    let (_, help) = shown(&["bnb", "create", "--help"]);
-
-    assert!(help.contains("--page"), "{help}");
-}
-
-#[test]
-fn every_commands_help_says_flags() {
-    for words in [
-        &["bnb", "--help"][..],
-        &["bnb", "create", "-h"],
-        &["bnb", "create", "kind", "--help"],
-        &["bnb", "list", "tags", "--help"],
-        &["bnb", "help", "edit"],
-    ] {
-        let (kind, help) = shown(words);
-
-        assert_eq!(kind, ErrorKind::DisplayHelp, "{words:?}");
-        assert!(help.contains("\nFlags:\n"), "{help}");
-        assert!(!help.contains("Options:"), "{help}");
-    }
-}
-
-#[test]
-fn v_prints_the_version() {
     for flag in ["-v", "--version"] {
-        let (kind, said) = shown(&["bnb", flag]);
-
-        assert_eq!(kind, ErrorKind::DisplayVersion);
-        assert_eq!(said, format!("bnb {}\n", env!("CARGO_PKG_VERSION")));
-    }
-    assert!(parse(["bnb", "-V"]).is_err());
-}
-
-#[test]
-fn add_is_now_create() {
-    assert!(parse(["bnb", "add", "hello"]).is_err());
-}
-
-#[test]
-fn says_the_line_that_sets_up_completion() {
-    let mut bnb = Session::new();
-
-    for (shell, file, line) in [
-        ("bash", "~/.bashrc", "source <(COMPLETE=bash bnb)"),
-        ("zsh", "~/.zshrc", "source <(COMPLETE=zsh bnb)"),
-        (
-            "fish",
-            "~/.config/fish/config.fish",
-            "COMPLETE=fish bnb | source",
-        ),
-    ] {
-        assert_eq!(
-            bnb.say(&["completion", shell]),
-            format!("Add this line to {file}, then open a new terminal:\n{line}\n")
-        );
-    }
-    assert!(
-        bnb.say(&["completion", "powershell"])
-            .starts_with("Add this line to $PROFILE, ")
-    );
-}
-
-#[test]
-fn writes_about_someone_and_reads_their_page() {
-    let mut bnb = Session::new();
-
-    assert!(
-        bnb.say(&["create", "Sam", "-k", "person"])
-            .starts_with("Saved ")
-    );
-    let said = bnb.say(&[
-        "create",
-        "Loves lavender candles",
-        "-p",
-        "Sam",
-        "-t",
-        "gift ideas",
-    ]);
-    assert!(said.starts_with("Saved ") && said.ends_with("\nNew tag: gift-ideas\n"));
-    bnb.say(&["create", "Moved in April", "--page", "sam"]);
-
-    assert_eq!(
-        bnb.say(&["view", "Sam"]),
-        "Sam\n\
-         (person)\n\
-         \n\
-         gift-ideas\n\
-         • Loves lavender candles\n  DATE · ID · Sam · [gift-ideas]\n\
-         \n\
-         Other\n\
-         • Moved in April\n  DATE · ID · Sam\n"
-    );
-}
-
-#[test]
-fn notes_keep_their_names_while_tags_are_handles() {
-    let mut bnb = Session::new();
-    bnb.person("Sam Willson");
-
-    let first = bnb.say(&[
-        "create",
-        "Loves lavender candles",
-        "-p",
-        "sam-willson",
-        "-t",
-        "gift ideas",
-    ]);
-    assert!(first.ends_with("\nNew tag: gift-ideas\n"), "{first}");
-    let second = bnb.say(&[
-        "create",
-        "Wants a cookbook",
-        "-p",
-        "Sam Willson",
-        "-t",
-        "gift-ideas",
-    ]);
-    assert!(second.starts_with("Saved "), "{second}");
-    assert!(!second.contains("New tag"), "{second}");
-
-    let notes = "• Wants a cookbook\n  DATE · ID · Sam Willson · [gift-ideas]\n\
-                 • Loves lavender candles\n  DATE · ID · Sam Willson · [gift-ideas]\n";
-    let page = format!("Sam Willson\n(person)\n\ngift-ideas\n{notes}");
-    for typed in ["sam-willson", "Sam Willson", "sam willson"] {
-        assert_eq!(bnb.say(&["view", typed]), page);
-    }
-    assert_eq!(
-        bnb.say(&["search", "tag", "gift-ideas"]),
-        format!("gift-ideas\n{notes}")
-    );
-    assert_eq!(bnb.say(&["list", "tags"]), "gift-ideas\n");
-}
-
-#[test]
-fn tags_and_kinds_are_saved_as_handles() {
-    let mut bnb = Session::new();
-
-    let said = bnb.say(&["create", "x", "-t", "Gift Ideas"]);
-    assert!(
-        said.starts_with("Saved ") && said.ends_with("\nNew tag: gift-ideas\n"),
-        "{said}"
-    );
-    assert_eq!(
-        bnb.say(&["search", "tag", "gift-ideas"]),
-        "gift-ideas\n• x\n  DATE · ID · [gift-ideas]\n"
-    );
-    assert_eq!(
-        bnb.say(&["create", "kind", "Science Fiction"]),
-        "Added the kind science-fiction\n"
-    );
-    assert_eq!(bnb.say(&["list", "kinds"]), "person\nscience-fiction\n");
-}
-
-#[test]
-fn a_tag_or_kind_needs_a_letter_or_number() {
-    let mut bnb = Session::new();
-
-    assert_eq!(
-        bnb.say(&["create", "x", "-t", "🎁"]),
-        "error: a tag needs at least one letter or number\n"
-    );
-    assert_eq!(
-        bnb.say(&["create", "kind", "!!!"]),
-        "error: a kind needs at least one letter or number\n"
-    );
-    assert_eq!(bnb.say(&["list", "tags"]), "");
-    assert_eq!(bnb.say(&["list", "kinds"]), "person\n");
-}
-
-#[test]
-fn hints_show_the_handle_that_was_looked_up() {
-    let mut bnb = Session::new();
-    let first = bnb.person("Sam Willson");
-    let second = bnb.person("sam-willson");
-
-    assert_eq!(
-        bnb.say(&["view", "Sam Willson"]),
-        format!(
-            "error: 2 notes are called sam-willson; use one of their ids instead: \
-             {first} (person), {second} (person)\n"
-        )
-    );
-    assert_eq!(
-        bnb.say(&["view", "Sam Wilson"]),
-        "error: nothing called sam-wilson yet\n"
-    );
-    assert_eq!(
-        bnb.say(&["search", "tag", "Gift Idea"]),
-        "error: there is no tag called gift-idea\n"
-    );
-}
-
-#[test]
-fn a_page_shows_the_notes_own_text() {
-    let mut bnb = Session::new();
-    bnb.say(&["create", "Sam\n\nBorn in May", "-k", "person"]);
-    bnb.say(&["create", "Rained all day", "--title", "Trip"]);
-
-    assert_eq!(bnb.say(&["view", "sam"]), "Sam\n(person)\n  Born in May\n");
-    assert_eq!(bnb.say(&["view", "Trip"]), "Trip\n  Rained all day\n");
-}
-
-#[test]
-fn two_people_with_one_name_are_told_apart_by_id() {
-    let mut bnb = Session::new();
-    let first = bnb.person("Sam");
-    let second = bnb.person("Sam");
-
-    assert_eq!(
-        bnb.say(&["create", "hello", "-p", "Sam"]),
-        format!(
-            "error: 2 notes are called sam; use one of their ids instead: \
-             {first} (person), {second} (person)\n"
-        )
-    );
-    assert!(
-        bnb.say(&["create", "hello", "-p", &second])
-            .starts_with("Saved")
-    );
-    assert_eq!(
-        bnb.say(&["view", &second]),
-        "Sam\n(person)\n\nOther\n• hello\n  DATE · ID · Sam\n"
-    );
-    assert_eq!(bnb.say(&["view", &first]), "Sam\n(person)\n");
-}
-
-#[test]
-fn edits_a_note_by_its_id() {
-    let mut bnb = Session::new();
-    bnb.person("Sam");
-    bnb.person("Alex");
-    bnb.say(&["create", "kind", "recipe"]);
-    let note = last_word(&bnb.say(&[
-        "create",
-        "Loves lavender candles",
-        "-p",
-        "Sam",
-        "-t",
-        "gifts",
-    ]));
-
-    let said = bnb.say(&[
-        "edit",
-        &note,
-        "Loves lemon cake",
-        "--title",
-        "Cake",
-        "-k",
-        "recipe",
-        "-p",
-        "Alex",
-        "--drop-page",
-        "Sam",
-        "-t",
-        "food",
-        "--drop-tag",
-        "gifts",
-    ]);
-
-    assert_eq!(said, format!("Saved {note}\nNew tag: food\n"));
-    assert_eq!(bnb.say(&["view", "Sam"]), "Sam\n(person)\n");
-    assert_eq!(
-        bnb.say(&["view", "Alex"]),
-        "Alex\n(person)\n\nfood\n• Cake\n  Loves lemon cake\n  \
-         DATE · ID · (recipe) · Alex · [food]\n"
-    );
-
-    bnb.say(&["edit", &note, "--no-title", "--no-kind"]);
-    assert_eq!(
-        bnb.say(&["search", "word", "lemon"]),
-        "• Loves lemon cake\n  DATE · ID · Alex · [food]\n"
-    );
-}
-
-#[test]
-fn deletes_a_note_by_id_or_name() {
-    let mut bnb = Session::new();
-    let note = last_word(&bnb.say(&["create", "Loves lavender candles"]));
-    bnb.say(&["create", "Bread"]);
-
-    assert_eq!(
-        bnb.say(&["delete", &note]),
-        "Deleted: Loves lavender candles\n"
-    );
-    assert_eq!(bnb.say(&["search", "word", "lavender"]), "Nothing found\n");
-    assert_eq!(
-        bnb.say(&["delete", &note]),
-        format!("error: nothing called {note} yet\n")
-    );
-    assert_eq!(bnb.say(&["delete", "bread"]), "Deleted: Bread\n");
-}
-
-#[test]
-fn deleting_a_person_keeps_their_notes() {
-    let mut bnb = Session::new();
-    bnb.person("Sam");
-    bnb.say(&["create", "Moved in April", "-p", "Sam"]);
-
-    assert_eq!(bnb.say(&["delete", "Sam"]), "Deleted: Sam\n");
-    assert_eq!(bnb.say(&["list", "person"]), "");
-    assert_eq!(
-        bnb.say(&["search", "word", "april"]),
-        "• Moved in April\n  DATE · ID\n"
-    );
-}
-
-#[test]
-fn renames_a_person() {
-    let mut bnb = Session::new();
-    bnb.person("Sam");
-    bnb.say(&["create", "Moved in April", "-p", "Sam"]);
-
-    assert_eq!(
-        bnb.say(&["rename", "Sam", "Samantha"]),
-        "Renamed Sam to Samantha\n"
-    );
-    assert_eq!(
-        bnb.say(&["view", "Samantha"]),
-        "Samantha\n(person)\n\nOther\n• Moved in April\n  DATE · ID · Samantha\n"
-    );
-    assert_eq!(bnb.say(&["view", "Sam"]), "error: nothing called sam yet\n");
-}
-
-#[test]
-fn creates_lists_renames_and_deletes_kinds() {
-    let mut bnb = Session::new();
-    assert_eq!(bnb.say(&["list", "kinds"]), "person\n");
-
-    assert_eq!(
-        bnb.say(&["create", "kind", "book"]),
-        "Added the kind book\n"
-    );
-    assert_eq!(bnb.say(&["list", "kinds"]), "book\nperson\n");
-    assert_eq!(
-        bnb.say(&["create", "kind", "Book"]),
-        "error: there is already a kind called book\n"
-    );
-
-    let dune = last_word(&bnb.say(&["create", "Dune", "--kind", "book"]));
-    assert_eq!(
-        bnb.say(&["rename", "kind", "book", "novel"]),
-        "Renamed the kind book to novel\n"
-    );
-    assert_eq!(bnb.say(&["list", "novel"]), format!("Dune  {dune}\n"));
-    assert_eq!(
-        bnb.say(&["delete", "kind", "novel"]),
-        "Deleted the kind novel; its notes stay\n"
-    );
-    assert_eq!(bnb.say(&["list", "kinds"]), "person\n");
-    assert_eq!(bnb.say(&["view", "Dune"]), "Dune\n");
-}
-
-#[test]
-fn an_unknown_kind_says_how_to_make_it() {
-    let mut bnb = Session::new();
-    let hint = "error: no kind called book yet; make it with: bnb create kind \"book\"\n";
-
-    assert_eq!(bnb.say(&["create", "Dune", "-k", "book"]), hint);
-    assert_eq!(bnb.say(&["list", "book"]), hint);
-    assert_eq!(bnb.say(&["search", "book", "dune"]), hint);
-    assert_eq!(
-        bnb.say(&["create", "Dune", "-k", "science fiction"]),
-        "error: no kind called science-fiction yet; \
-         make it with: bnb create kind \"science-fiction\"\n"
-    );
-}
-
-#[test]
-fn refuses_a_reserved_kind_name() {
-    for name in ["Tags", "view"] {
-        assert_eq!(
-            Session::new().say(&["create", "kind", name]),
-            format!("error: {name} is a word the commands use, so a kind can't be called that\n")
-        );
+        assert_eq!(stopped(&["bnb", flag]), ErrorKind::DisplayVersion);
     }
 }
 
 #[test]
-fn names_only_pages_that_are_there() {
+fn completion_prints_the_line_to_add() {
     assert_eq!(
-        Session::new().say(&["create", "hello", "-p", "Zed"]),
-        "error: nothing called zed yet\n"
+        Session::new().say(&["completion", "bash"]),
+        "Add this line to ~/.bashrc, then open a new terminal:\nsource <(COMPLETE=bash bnb)\n"
     );
-}
-
-#[test]
-fn a_word_search_and_a_person_search_differ() {
-    let mut bnb = Session::new();
-    bnb.person("Sam Willson");
-    bnb.say(&["create", "Sam likes tea"]);
-    bnb.say(&["create", "Moved in April", "-p", "Sam Willson"]);
-
-    let only_the_person = "• Sam Willson\n  DATE · ID · (person)\n";
-    assert_eq!(bnb.say(&["search", "person", "sam"]), only_the_person);
-    assert_eq!(bnb.say(&["search", "person"]), only_the_person);
-    assert_eq!(bnb.say(&["search", "person", "piano"]), "Nothing found\n");
-    assert_eq!(
-        bnb.say(&["search", "word", "sam"]),
-        "• Moved in April\n  DATE · ID · Sam Willson\n\
-         • Sam likes tea\n  DATE · ID\n\
-         • Sam Willson\n  DATE · ID · (person)\n"
-    );
-}
-
-#[test]
-fn list_on_its_own_prints_the_notebook_as_an_outline() {
-    let mut bnb = Session::new();
-    bnb.say(&["create", "kind", "book"]);
-    bnb.say(&["create", "Dune", "-k", "book"]);
-    bnb.person("Sam Willson");
-    bnb.person("Karolane");
-    for words in [
-        &["create", "Loves lavender candles"][..],
-        &["create", "mom"],
-        &["create", "search", "-p", "karolane"],
-        &["create", "baby", "-p", "karolane", "-t", "nicknames"],
-        &["create", "Bakes bread", "-p", "sam-willson"],
-        &[
-            "create",
-            "likes coffee",
-            "-p",
-            "sam-willson",
-            "-t",
-            "gift-ideas",
-        ],
-        &["create", "Sam lent me this", "-p", "dune"],
-    ] {
-        let said = bnb.say(words);
-        assert!(said.starts_with("Saved "), "{said}");
-    }
-
-    assert_eq!(
-        bnb.say(&["list"]),
-        "Not on any page\n\
-         • mom\n\
-         • Loves lavender candles\n\
-         \n\
-         Karolane  (person)\n  \
-         nicknames\n  \
-         • baby\n  \
-         Other\n  \
-         • search\n\
-         \n\
-         Sam Willson  (person)\n  \
-         gift-ideas\n  \
-         • likes coffee\n  \
-         Other\n  \
-         • Bakes bread\n\
-         \n\
-         Dune  (book)\n  \
-         Other\n  \
-         • Sam lent me this\n"
-    );
-}
-
-#[test]
-fn a_heading_with_nothing_on_its_page_is_one_line() {
-    let mut bnb = Session::new();
-    bnb.person("Zoe");
-    bnb.person("alex");
-
-    assert_eq!(bnb.say(&["list"]), "alex  (person)\n\nZoe  (person)\n");
-}
-
-#[test]
-fn headings_with_one_handle_show_their_ids() {
-    let mut bnb = Session::new();
-    bnb.say(&["create", "kind", "book"]);
-    bnb.say(&["create", "Dune", "-k", "book"]);
-    let first = bnb.person("Sam");
-    let second = bnb.person("Sam");
-
-    let said = bnb.say(&["list"]);
-
-    // Ids made in the same millisecond sort either way.
-    let either = [(&first, &second), (&second, &first)].map(|(one, other)| {
-        format!("Sam  (person)  {one}\n\nSam  (person)  {other}\n\nDune  (book)\n")
-    });
-    assert!(either.contains(&said), "{said}");
-}
-
-#[test]
-fn an_empty_notebook_says_so() {
-    assert_eq!(Session::new().say(&["list"]), "No notes yet\n");
-}
-
-#[test]
-fn lists_people_by_name() {
-    let mut bnb = Session::new();
-    let zoe = bnb.person("Zoe");
-    let alex = bnb.person("alex");
-
-    assert_eq!(
-        bnb.say(&["list", "person"]),
-        format!("alex  {alex}\nZoe  {zoe}\n")
-    );
-}
-
-#[test]
-fn a_titled_note_shows_its_title_first() {
-    let mut bnb = Session::new();
-    bnb.say(&[
-        "create",
-        "We left at six.\nIt rained.",
-        "--title",
-        "Trip",
-        "-t",
-        "holiday",
-    ]);
-
-    assert_eq!(
-        bnb.say(&["search", "tag", "holiday"]),
-        "holiday\n• Trip\n  We left at six.\n  It rained.\n  DATE · ID · [holiday]\n"
-    );
-}
-
-#[test]
-fn renaming_onto_a_tag_merges_and_deleting_keeps_notes() {
-    let mut bnb = Session::new();
-    bnb.say(&["create", "Loves lavender candles", "-t", "gifts"]);
-    bnb.say(&["create", "Wants a cookbook", "-t", "gift ideas"]);
-
-    assert_eq!(
-        bnb.say(&["rename", "tag", "gifts", "gift ideas"]),
-        "Merged gifts into gift-ideas\n"
-    );
-    assert_eq!(bnb.say(&["list", "tags"]), "gift-ideas\n");
-    assert_eq!(
-        bnb.say(&["rename", "tag", "gift ideas", "presents"]),
-        "Renamed gift-ideas into presents\n"
-    );
-    assert_eq!(
-        bnb.say(&["delete", "tag", "presents"]),
-        "Deleted the tag presents; its notes stay\n"
-    );
-    assert_eq!(bnb.say(&["list", "tags"]), "");
-    assert!(
-        bnb.say(&["search", "word", "cookbook"])
-            .contains("Wants a cookbook")
-    );
-}
-
-#[test]
-fn exports_into_an_empty_folder_only() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("notes");
-    let folder = folder.to_str().unwrap();
-    let mut bnb = Session::new();
-    bnb.say(&["create", "Loves lavender candles"]);
-    bnb.say(&["create", "Moved in April"]);
-
-    assert_eq!(
-        bnb.say(&["export", folder]),
-        format!("Exported 2 notes to {folder}\n")
-    );
-    assert!(bnb.say(&["export", folder]).starts_with("error: "));
-    assert_eq!(std::fs::read_dir(folder).unwrap().count(), 2);
-}
-
-#[test]
-fn search_forgives_a_typo() {
-    let mut bnb = Session::new();
-    bnb.say(&["create", "Loves lavender candles"]);
-
-    assert_eq!(
-        bnb.say(&["search", "word", "lavendr"]),
-        "• Loves lavender candles\n  DATE · ID\n"
-    );
-    assert_eq!(bnb.say(&["search", "word", "piano"]), "Nothing found\n");
-}
-
-#[test]
-fn history_lists_the_changes_newest_first() {
-    let mut bnb = Session::new();
-    let sam = bnb.person("Sam Willson");
-    let note = last_word(&bnb.say(&[
-        "create",
-        "Loves lavender candles",
-        "-p",
-        "sam-willson",
-        "-t",
-        "gift ideas",
-    ]));
-    bnb.say(&["edit", &note, "Loves lemon cake"]);
-
-    assert_eq!(
-        bnb.say(&["history"]),
-        format!(
-            "TIME  changed  Loves lemon cake  {note}\n\
-             TIME  made  Loves lavender candles  {note}\n\
-             TIME  made  tag gift-ideas\n\
-             TIME  made  Sam Willson  {sam}\n\
-             TIME  made  kind person\n"
-        )
-    );
-    assert_eq!(
-        bnb.say(&["history", &note]),
-        "TIME  made\n  Loves lavender candles\n  pages: Sam Willson\n  tags: gift-ideas\n\
-         \n\
-         TIME  changed\n  Loves lemon cake\n  pages: Sam Willson\n  tags: gift-ideas\n"
-    );
-}
-
-#[test]
-fn a_version_shows_its_title_text_and_kind() {
-    let mut bnb = Session::new();
-    bnb.say(&[
-        "create",
-        "We left at six.\n\nIt rained.",
-        "--title",
-        "Trip",
-        "-k",
-        "person",
-    ]);
-
-    assert_eq!(
-        bnb.say(&["history", "trip"]),
-        "TIME  made\n  Trip\n  We left at six.\n\n  It rained.\n  kind: person\n"
-    );
-}
-
-#[test]
-fn a_deleted_note_has_its_history_under_its_id() {
-    let mut bnb = Session::new();
-    bnb.person("Sam");
-    let note = last_word(&bnb.say(&[
-        "create",
-        "Loves lavender candles",
-        "-p",
-        "Sam",
-        "-t",
-        "gifts",
-    ]));
-    bnb.say(&["delete", &note]);
-    bnb.say(&["delete", "Sam"]);
-    bnb.say(&["delete", "tag", "gifts"]);
-
-    let version = "  Loves lavender candles\n  pages: (deleted)\n  tags: (deleted)\n";
-    assert_eq!(
-        bnb.say(&["history", &note]),
-        format!("TIME  made\n{version}\nTIME  deleted\n{version}")
-    );
-    assert_eq!(
-        bnb.say(&["history", "loves-lavender-candles"]),
-        "error: nothing called loves-lavender-candles yet\n"
-    );
-}
-
-#[test]
-fn history_stops_at_twenty_changes() {
-    let mut bnb = Session::new();
-    for number in 0..25 {
-        bnb.say(&["create", &format!("note {number}")]);
-    }
-
-    let said = bnb.say(&["history"]);
-
-    assert_eq!(said.lines().count(), 20);
-    assert!(said.starts_with("TIME  made  note 24  "), "{said}");
 }

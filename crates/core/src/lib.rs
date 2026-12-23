@@ -1,14 +1,31 @@
 #![forbid(unsafe_code)]
 
+mod db;
+mod delete;
+mod edit;
 mod error;
-mod keys;
+mod history;
+mod ids;
+#[cfg(test)]
+mod million;
 mod model;
+mod moving;
 mod names;
-mod notebook;
-mod record;
-pub mod store;
+mod path;
+mod search;
+mod sets;
+mod things;
+mod timeline;
+mod view;
+mod watch;
 
-pub use error::{Error, Result};
-pub use model::{Change, Id, Kind, NewNote, Note, Tag, Version, What};
-pub use names::{handle, is_reserved, short_id};
-pub use notebook::{NoteFile, Notebook, Outline, Page, Section};
+pub use db::Things;
+pub use delete::Deleted;
+pub use error::{Error, Result, counted};
+pub use model::{Change, Id, Link, Thing, Version, What};
+pub use moving::Moved;
+pub use names::handle;
+pub use things::Written;
+pub use timeline::{Entry, Timeline};
+pub use view::{Line, Tree};
+pub use watch::{Watch, watch};

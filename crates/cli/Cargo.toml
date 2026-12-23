@@ -16,6 +16,8 @@ clap.workspace = true
 clap_complete.workspace = true
 dirs.workspace = true
 jiff.workspace = true
+terminal_size.workspace = true
+textwrap.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
