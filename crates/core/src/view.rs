@@ -48,7 +48,12 @@ impl Things {
         // What this view has printed: no thing is printed twice.
         let mut printed = HashSet::new();
         let mut trees = Vec::new();
+        let mut pieces = Vec::new();
         for found in self.find(path)? {
+            if self.is_piece(found.id)? {
+                pieces.push(found);
+                continue;
+            }
             let mut under = Vec::new();
             if printed.insert(found.id) {
                 self.ladder(&mut vec![found.id], 1, &mut printed, &mut under)?;
@@ -57,6 +62,15 @@ impl Things {
                 path: self.names_of(&found.route)?,
                 under,
             });
+        }
+        // Last, since one inside a section above is there with its id.
+        for piece in pieces {
+            if printed.insert(piece.id) {
+                trees.push(Tree {
+                    path: self.names_of(&piece.route)?,
+                    under: Vec::new(),
+                });
+            }
         }
         Ok(trees)
     }

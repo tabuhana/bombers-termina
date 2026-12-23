@@ -1,4 +1,4 @@
-use super::{DAY, Session, looped};
+use super::{DAY, Session, id_in, looped};
 use crate::file;
 
 #[test]
@@ -238,6 +238,79 @@ fn at_the_top_a_section_joins_a_piece_of_its_name() {
         session.say(&["view", "rust"]),
         format!("rust\n  {}  apply\n", ids[1])
     );
+}
+
+#[test]
+fn a_write_goes_in_the_empty_section_and_leaves_the_piece_of_its_name() {
+    let mut session = Session::new();
+    let ids = session.write(&[
+        &["shelf", "rust"],
+        &["jobs", "rust", "apply"],
+        &["jobs", "cargo"],
+    ]);
+    session.say(&["delete", "jobs", "rust", &ids[1]]);
+    session.say(&["move", "jobs", "rust", "to", "shelf"]);
+
+    let book = &session.write(&[&["shelf", "rust", "book"]])[0];
+
+    assert_eq!(
+        session.say(&["view", "shelf"]),
+        format!("shelf\n  {}  rust\n  rust\n    {book}  book\n", ids[0])
+    );
+}
+
+// The piece rust is in jobs and on the shelf, where a section has its name.
+#[test]
+fn a_piece_never_becomes_a_section_that_hides_another() {
+    let mut session = Session::new();
+    let ids = session.write(&[
+        &["jobs", "+", "shelf", "rust"],
+        &["learning", "rust", "book"],
+        &["learning", "rust", "read"],
+        &["move", "learning", "rust", "to", "shelf"],
+    ]);
+
+    let said = session.say(&["jobs", "rust", "apply"]);
+
+    let apply = id_in(&said);
+    assert_eq!(said, format!("jobs > rust\n  {apply}  apply\nNew: rust\n"));
+    assert_eq!(
+        session.say(&["view", "jobs"]),
+        format!(
+            "jobs\n  rust\n    {apply}  apply\n\n  linked: shelf\n    {}  rust\n",
+            ids[0]
+        )
+    );
+    let said = session.say(&["delete", "shelf", "rust", "-r"]);
+    assert!(said.contains("2 pieces"), "{said}");
+}
+
+#[test]
+fn a_piece_at_the_top_never_hides_a_section_either() {
+    let mut session = Session::new();
+    session.write(&[
+        &["rust"],
+        &["shelf", "+", "rust"],
+        &["learning", "rust", "book"],
+        &["move", "learning", "rust", "to", "shelf"],
+    ]);
+    let before = session.say(&["view", "shelf"]);
+
+    assert_eq!(
+        session.say(&["rust", "apply"]),
+        "error: rust is already there\n"
+    );
+
+    // Nor does it by joining one that is moved or renamed to its name.
+    session.write(&[&["games", "rust", "raid"], &["rusty", "nail"]]);
+    for words in [
+        &["move", "games", "rust", "to", "top"][..],
+        &["edit", "rusty", "rust"],
+    ] {
+        assert_eq!(session.say(words), "error: rust is already there\n");
+    }
+
+    assert_eq!(session.say(&["view", "shelf"]), before);
 }
 
 #[test]

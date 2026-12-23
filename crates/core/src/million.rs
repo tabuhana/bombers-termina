@@ -12,6 +12,10 @@ const WRITES: u64 = 1_000_000;
 const BATCH: u64 = 10_000;
 const PAYMENTS: u64 = 50_000;
 const APART: Duration = Duration::from_secs(60);
+// Far above what each takes, so that only something gone wrong goes past.
+const QUICK: Duration = Duration::from_secs(1);
+const SLOW: Duration = Duration::from_secs(20);
+const SLOWEST: Duration = Duration::from_secs(120);
 
 fn owned(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| word.to_string()).collect()
@@ -99,10 +103,12 @@ fn pay(things: &mut Things, start: SystemTime) -> SystemTime {
     at
 }
 
-fn timed<T>(what: &str, run: impl FnOnce() -> T) -> T {
+fn timed<T>(what: &str, limit: Duration, run: impl FnOnce() -> T) -> T {
     let start = Instant::now();
     let result = run();
-    println!("{what}: {:?}", start.elapsed());
+    let took = start.elapsed();
+    println!("{what}: {took:?}");
+    assert!(took < limit, "{what} took {took:?}, more than {limit:?}");
     result
 }
 
@@ -118,7 +124,7 @@ fn a_million_things() {
         .db
         .execute_batch("PRAGMA synchronous = OFF; PRAGMA cache_size = -1000000;")
         .unwrap();
-    timed("filling", || {
+    timed("filling", SLOWEST * 10, || {
         let paid = pay(&mut things, now - APART * ((WRITES + PAYMENTS) as u32 + 1));
         fill(&mut things, paid);
         for reps in ["12", "14", "16"] {
@@ -132,30 +138,30 @@ fn a_million_things() {
     println!("the file: {} MB", size / 1_000_000);
 
     let mut things = Things::open(&path).unwrap();
-    let one = timed("one write", || {
+    let one = timed("one write", QUICK, || {
         let words = owned(&["area1", "topic2", "part3", "one more"]);
         things.write(&words, SystemTime::now()).unwrap()
     });
     let Written::Added { id: Some(one), .. } = one else {
         panic!("a value has an id");
     };
-    timed("an edit", || {
+    timed("an edit", QUICK, || {
         let words = owned(&["area1", "topic2", "part3", &one, "reworded"]);
         things.edit(&words, SystemTime::now()).unwrap()
     });
-    timed("view of a small place", || {
+    timed("view of a small place", QUICK, || {
         things.view(&owned(&["gym"])).unwrap()
     });
-    timed("get with skipped steps", || {
+    timed("get with skipped steps", QUICK, || {
         things.get_under(&owned(&["gym", "reps"])).unwrap()
     });
-    let rare = timed("a rare word", || things.search("zyzzyvas").unwrap());
+    let rare = timed("a rare word", QUICK, || things.search("zyzzyvas").unwrap());
     println!("  {} found", rare.len());
-    let common = timed("a common word", || things.search("word7").unwrap());
+    let common = timed("a common word", SLOW, || things.search("word7").unwrap());
     println!("  {} found", common.len());
-    let typo = timed("a typo", || things.search("zyzyvas").unwrap());
+    let typo = timed("a typo", QUICK, || things.search("zyzyvas").unwrap());
     println!("  {} found", typo.len());
-    let latest = timed("the latest timeline", || {
+    let latest = timed("the latest timeline", QUICK, || {
         let day = |at: SystemTime| {
             Timestamp::try_from(at)
                 .unwrap()
@@ -166,32 +172,32 @@ fn a_million_things() {
         things.timeline(&[], day, |shown| shown >= first).unwrap()
     });
     println!("  {} shown", latest.entries.len());
-    let more = timed("one more payment", || {
+    let more = timed("one more payment", QUICK, || {
         things.write(&payment(PAYMENTS), SystemTime::now()).unwrap()
     });
     let Written::Added { id: Some(id), .. } = more else {
         panic!("a payment has an id");
     };
-    timed("moving it", || {
+    timed("moving it", QUICK, || {
         let words = owned(&["bank", "account", &id, "to", "area1", "topic2", "part3"]);
         things.move_thing(&words, SystemTime::now()).unwrap()
     });
-    timed("moving it back", || {
+    timed("moving it back", QUICK, || {
         let words = owned(&["area1", "topic2", "part3", &id, "to", "bank", "account"]);
         things.move_thing(&words, SystemTime::now()).unwrap()
     });
-    timed("deleting it", || {
+    timed("deleting it", QUICK, || {
         let words = owned(&["bank", "account", &id]);
         things.delete(&words, false, SystemTime::now()).unwrap()
     });
-    let amounts = timed("get every amount", || {
+    let amounts = timed("get every amount", SLOW, || {
         things.get_under(&owned(&["bank", "amount"])).unwrap()
     });
     println!("  {} got", amounts.len());
-    let paid = timed("two words of one payment", || {
+    let paid = timed("two words of one payment", QUICK, || {
         things.search("shop145 12345").unwrap()
     });
-    timed("a common and a rare word of one", || {
+    timed("a common and a rare word of one", QUICK, || {
         things.search("amount 12345").unwrap()
     });
     println!("  {} found", paid.len());
@@ -204,21 +210,23 @@ fn a_million_things() {
         Ok(((), done?))
     });
     turn.unwrap();
-    timed("a link", || {
+    timed("a link", QUICK, || {
         let words = owned(&["hub", "+", "spoke"]);
         things.write(&words, SystemTime::now()).unwrap()
     });
-    timed("view of a place with 1,000 shared pieces", || {
+    timed("view of a place with 1,000 shared pieces", QUICK, || {
         things.view(&owned(&["hub"])).unwrap()
     });
-    timed("renaming an area", || {
+    timed("renaming an area", QUICK, || {
         let words = owned(&["area2", "storehouse"]);
         things.edit(&words, SystemTime::now()).unwrap()
     });
-    timed("deleting an area", || {
+    timed("deleting an area", SLOWEST, || {
         let words = owned(&["area3"]);
         things.delete(&words, true, SystemTime::now()).unwrap()
     });
-    let undone = timed("undoing that", || things.undo(SystemTime::now()).unwrap());
+    let undone = timed("undoing that", SLOWEST, || {
+        things.undo(SystemTime::now()).unwrap()
+    });
     assert!(undone.is_some());
 }

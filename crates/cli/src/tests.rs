@@ -362,6 +362,17 @@ fn view_is_a_ladder() {
 }
 
 #[test]
+fn view_keeps_a_piece_of_the_same_name_in_its_place() {
+    let mut session = Session::new();
+    let ids = session.write(&[&["jobs", "rust", "jobs"], &["ideas", "jobs"]]);
+
+    assert_eq!(
+        session.say(&["view", "jobs"]),
+        format!("jobs\n  rust\n    {}  jobs\n\nideas > jobs\n", ids[0])
+    );
+}
+
+#[test]
 fn view_shows_each_match_with_its_full_path() {
     let mut session = Session::new();
     let ids = session.write(&[

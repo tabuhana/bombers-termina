@@ -9,7 +9,11 @@ mod error;
 mod history;
 mod ids;
 #[cfg(test)]
+mod messy;
+#[cfg(test)]
 mod million;
+#[cfg(test)]
+mod mishaps;
 mod model;
 mod moving;
 mod names;
@@ -24,6 +28,8 @@ mod timeline;
 mod undo;
 mod view;
 mod watch;
+#[cfg(test)]
+mod work;
 
 pub use db::Things;
 pub use delete::Deleted;

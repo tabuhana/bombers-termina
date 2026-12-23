@@ -2,8 +2,13 @@ use rusqlite::ErrorCode;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    // Not a source: it is in the message, and would be printed twice.
     #[error("the file could not be read or written: {0}")]
-    Disk(#[source] rusqlite::Error),
+    Disk(rusqlite::Error),
+    #[error("the disk is full; nothing was saved")]
+    Full,
+    #[error("the file is damaged, or isn't a file of bnb")]
+    Damaged,
     #[error("another program has been saving for too long; nothing was saved")]
     Busy,
     #[error("the file could not be watched: {0}")]
@@ -91,6 +96,8 @@ impl From<rusqlite::Error> for Error {
     fn from(error: rusqlite::Error) -> Self {
         match error.sqlite_error_code() {
             Some(ErrorCode::DatabaseBusy) => Error::Busy,
+            Some(ErrorCode::DiskFull) => Error::Full,
+            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => Error::Damaged,
             _ => Error::Disk(error),
         }
     }

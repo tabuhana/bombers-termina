@@ -13,6 +13,8 @@ thiserror.workspace = true
 ulid.workspace = true
 
 [dev-dependencies]
+# Only the tests count SQLite's steps.
+rusqlite = { workspace = true, features = ["hooks"] }
 tempfile.workspace = true
 
 [lints]

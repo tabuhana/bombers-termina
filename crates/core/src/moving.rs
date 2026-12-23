@@ -74,7 +74,7 @@ impl Things {
                 false => self.namesake(thing, above, &key(&moved.value))?,
             };
             match same {
-                Some(other) if self.joins(thing, above, &value)? => {
+                Some(other) if self.joins(thing, other, above, &value)? => {
                     self.remove_link(link, at)?;
                     result = self.join(thing, other, at)?;
                     joined = Some(self.value(result)?);
@@ -115,9 +115,12 @@ impl Things {
     }
 
     // Whether a thing becomes one with its namesake, or stays a second of the name.
-    fn joins(&self, thing: Id, above: Option<Id>, value: &str) -> Result<bool> {
+    fn joins(&self, thing: Id, other: Id, above: Option<Id>, value: &str) -> Result<bool> {
         if !self.is_piece(thing)? {
-            return Ok(true);
+            return match self.would_hide(other, &key(value), Some(thing))? {
+                true => Err(Error::There(value.to_string())),
+                false => Ok(true),
+            };
         }
         // A piece can't be joined, nor be a second of its name at the top.
         match above {
@@ -133,7 +136,7 @@ impl Things {
         'look: loop {
             for above in self.above(result)? {
                 if let Some(other) = self.namesake(result, above, &key)?
-                    && self.joins(result, above, value)?
+                    && self.joins(result, other, above, value)?
                 {
                     result = self.join(result, other, at)?;
                     continue 'look;

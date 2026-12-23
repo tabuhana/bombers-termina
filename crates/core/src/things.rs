@@ -144,8 +144,12 @@ impl Things {
         for step in steps {
             let key = key(step);
             let id = match self.step(place.above, &key)? {
-                Some(id) => id,
-                None => {
+                Some(id) if !self.would_hide(id, &key, None)? => id,
+                // The top can't have a second of the name.
+                Some(id) if place.above.is_none() => {
+                    return Err(Error::There(self.value(id)?));
+                }
+                _ => {
                     let id = self.add_thing(step, false, None, at)?;
                     self.add_link(place.above, id, at)?;
                     new.push((id, step.clone()));
@@ -157,6 +161,23 @@ impl Things {
             place.above = Some(id);
         }
         Ok(place)
+    }
+
+    // Whether a piece, made a section by what is put under it, would come before
+    // one of its name in another place, which no path could then lead to. `joining`
+    // is the section that becomes one with it.
+    pub(crate) fn would_hide(&self, id: Id, key: &str, joining: Option<Id>) -> Result<bool> {
+        if !self.is_piece(id)? {
+            return Ok(false);
+        }
+        for above in self.above(id)? {
+            for other in self.named(above, key)? {
+                if Some(other) != joining && !self.is_piece(other)? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     // What a value names where it is written: a section there, or what the top

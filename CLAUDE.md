@@ -38,6 +38,9 @@ crates/core/src/      the library. Never prints, reads keys or touches the netwo
   view.rs             the ladder, the top, get
   timeline.rs         what was written, by the day it happened
   search.rs           words, forgiving typos
+  messy.rs            tests: long runs of commands picked by chance, all undone and redone
+  mishaps.rs          tests: a save cut off, a full disk, a damaged file
+  work.rs             tests: no command does more work when more is saved
   million.rs          the ignored speed test
   testing.rs          what core's tests share
 crates/cli/src/       the `bnb` program over core
@@ -50,6 +53,7 @@ crates/cli/src/       the `bnb` program over core
   tests.rs, tests/    the commands, run against memory and disk
 crates/cli/tests/
   together.rs         several programs with one file, the real `bnb` among them
+  mishaps.rs          the real `bnb` killed while it saves, and with a damaged file
 ```
 
 ## The data
@@ -140,6 +144,8 @@ bnb -h/--help, -v/--version
 - Writing finds or makes each step under the one before, and never skips one.
   The value is always added, unless a thing of that name there holds things:
   then it names that place. The top has one thing per name.
+- A path leads to every section. So a piece never becomes one by what is written under it
+  while another place it hangs in has a section of its name: a new section is made.
 - With `+`, a last path that names a section links it and writes nothing; no
   command hangs a section in a second place.
 - `view` puts what also hangs elsewhere at the bottom of its section, under
@@ -153,6 +159,9 @@ bnb -h/--help, -v/--version
 - Small files, plain names, no comments except a short why.
 - `core` has `#![forbid(unsafe_code)]`; the workspace forbids it everywhere.
 - Every piece has a test. A correction from the user becomes a check, not a line here.
+- A new command, or a new form of one, also goes into `messy.rs` and `work.rs`. After a
+  change to how things are saved, joined or undone, run the two ignored tests too; each
+  file has its line at the top.
 - View, get, search and timeline follow indexes; they never read everything.
 - Migrations never delete data.
 - No OS branches unless the OS forces one. Line endings are LF (`.gitattributes`).

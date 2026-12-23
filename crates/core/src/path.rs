@@ -114,15 +114,12 @@ impl Things {
         Ok(places)
     }
 
-    // The thing a step means: of its name, one that holds things, else the oldest.
+    // The thing a step means: the section of its name, else the oldest piece.
     pub(crate) fn step(&self, above: Option<Id>, key: &str) -> Result<Option<Id>> {
-        let named = self.named(above, key)?;
-        for &id in &named {
-            if self.holds(id)? {
-                return Ok(Some(id));
-            }
+        match self.section_in(above, key)? {
+            Some(section) => Ok(Some(section)),
+            None => Ok(self.named(above, key)?.first().copied()),
         }
-        Ok(named.first().copied())
     }
 
     /// The names that can come next after a path typed from the top: the things
