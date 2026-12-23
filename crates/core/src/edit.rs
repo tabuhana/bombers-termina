@@ -2,16 +2,28 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use jiff::civil::Date;
 use rusqlite::params;
 
 use crate::names::{key, words};
 use crate::{Id, Link, Result, Thing, Things, Tie, Version, What};
 
 impl Things {
-    pub(crate) fn add_thing(&mut self, value: &str, written: bool, at: SystemTime) -> Result<Id> {
+    pub(crate) fn add_thing(
+        &mut self,
+        value: &str,
+        written: bool,
+        date: Option<Date>,
+        at: SystemTime,
+    ) -> Result<Id> {
         let id = self.new_id(at)?;
-        let value = value.to_string();
-        self.put_thing(Thing { id, value, written }, at)?;
+        let thing = Thing {
+            id,
+            value: value.to_string(),
+            written,
+            date,
+        };
+        self.put_thing(thing, at)?;
         Ok(id)
     }
 
@@ -19,13 +31,15 @@ impl Things {
     pub(crate) fn put_thing(&mut self, thing: Thing, at: SystemTime) -> Result<()> {
         self.db
             .prepare_cached(
-                "INSERT INTO things (id, value, name, written) VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO things (id, value, name, written, date)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
             )?
             .execute(params![
                 thing.id.to_bytes(),
                 thing.value,
                 key(&thing.value),
-                thing.written
+                thing.written,
+                thing.date.map(|date| date.to_string())
             ])?;
         self.add_words(&thing)?;
         self.log(What::Made, &Version::Thing(thing), at)
@@ -36,12 +50,15 @@ impl Things {
         let name = key(&thing.value);
         self.remove_words(thing.id)?;
         self.db
-            .prepare_cached("UPDATE things SET value = ?2, name = ?3, written = ?4 WHERE id = ?1")?
+            .prepare_cached(
+                "UPDATE things SET value = ?2, name = ?3, written = ?4, date = ?5 WHERE id = ?1",
+            )?
             .execute(params![
                 thing.id.to_bytes(),
                 thing.value,
                 name,
-                thing.written
+                thing.written,
+                thing.date.map(|date| date.to_string())
             ])?;
         self.add_words(&thing)?;
         self.db
@@ -173,8 +190,9 @@ impl Things {
         self.db
             .prepare_cached(
                 "INSERT INTO changes
-                 (turn, at, device, what, record, value, written, above, below, place, one, other)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                 (turn, at, device, what, record, value, written, above, below, place, one, other,
+                  date)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             )?
             .execute(params![
                 self.turn,
@@ -189,6 +207,9 @@ impl Things {
                 link.map(|link| link.order.to_bytes()),
                 tie.map(|tie| tie.one.to_bytes()),
                 tie.map(|tie| tie.other.to_bytes()),
+                thing
+                    .and_then(|thing| thing.date)
+                    .map(|date| date.to_string()),
             ])?;
         Ok(())
     }

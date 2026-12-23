@@ -364,6 +364,35 @@ mod tests {
     }
 
     #[test]
+    fn dates_are_taken_back() {
+        write(&["jobs", "one more", "date=2026-12-12"]);
+        write(&["bank", "shop=market", "date=2026-12-12"]);
+        for words in [&["date=2026-12-12"][..], &["ask around", "date=2026-12-12"]] {
+            takes_back(Did::Edit, |things, now| {
+                let mut edit = owned(&["jobs", "rust", &id_of(things, "apply")]);
+                edit.extend(owned(words));
+                things.edit(&edit, now).unwrap();
+            });
+        }
+
+        let mut things = filled(&[&["log", "x", "date=2026-12-12"]]);
+        let now = SystemTime::now();
+        let dated = saved(&things);
+        let id = id_of(&things, "x");
+        let words = owned(&["log", &id, "date=2026-12-13"]);
+        things.edit(&words, now).unwrap();
+        let moved = saved(&things);
+        things.delete(&owned(&["log", &id]), false, now).unwrap();
+
+        things.undo(now).unwrap().unwrap();
+        assert_eq!(saved(&things), moved);
+        things.undo(now).unwrap().unwrap();
+        assert_eq!(saved(&things), dated);
+        things.redo(now).unwrap().unwrap();
+        assert_eq!(saved(&things), moved);
+    }
+
+    #[test]
     fn a_rename_that_joins_is_taken_back() {
         let mut things = filled(&[
             &["a", "color", "x"],

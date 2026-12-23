@@ -5,6 +5,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
 
+use jiff::civil::Date;
 use termina_core::{Change, Things, What, watch};
 
 const LIMIT: Duration = Duration::from_secs(60);
@@ -80,13 +81,17 @@ fn a_read_in_progress_keeps_its_moment() {
 
     let mut deleted = false;
     let during = things
-        .timeline(&[], |_| {
-            if !deleted {
-                bnb(dir.path(), &["delete", "log", "-r"]);
-                deleted = true;
-            }
-            true
-        })
+        .timeline(
+            &[],
+            |_| Date::ZERO,
+            |_| {
+                if !deleted {
+                    bnb(dir.path(), &["delete", "log", "-r"]);
+                    deleted = true;
+                }
+                true
+            },
+        )
         .unwrap();
 
     let values: Vec<&str> = during.entries.iter().map(|e| e.value.as_str()).collect();

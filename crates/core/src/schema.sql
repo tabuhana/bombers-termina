@@ -8,10 +8,12 @@ CREATE TABLE things (
     id BLOB PRIMARY KEY,
     value TEXT NOT NULL,
     name TEXT NOT NULL,
-    written INTEGER NOT NULL
+    written INTEGER NOT NULL,
+    date TEXT
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX things_named ON things (name);
-CREATE INDEX things_written ON things (id) WHERE written;
+CREATE INDEX things_undated ON things (id) WHERE written AND date IS NULL;
+CREATE INDEX things_dated ON things (date, id) WHERE date IS NOT NULL;
 
 -- above is NULL at the top. name is the one of what is below, so that a place
 -- finds what it holds by name however much it holds.
@@ -56,7 +58,8 @@ CREATE TABLE changes (
     below BLOB,
     place BLOB,
     one BLOB,
-    other BLOB
+    other BLOB,
+    date TEXT
 ) STRICT;
 CREATE INDEX changes_of ON changes (record);
 

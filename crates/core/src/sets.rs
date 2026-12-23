@@ -3,6 +3,8 @@
 
 use std::time::SystemTime;
 
+use jiff::civil::Date;
+
 use crate::names::key;
 use crate::things::Place;
 use crate::{Error, Id, Result, Thing, Things, Written};
@@ -74,10 +76,11 @@ impl Things {
         &mut self,
         places: Vec<Place>,
         details: &[(&str, &str)],
+        date: Option<Date>,
         new: Vec<(Id, String)>,
         at: SystemTime,
     ) -> Result<(Written, Id)> {
-        let set = self.add_thing("", true, at)?;
+        let set = self.add_thing("", true, date, at)?;
         for place in &places {
             self.add_link(place.above, set, at)?;
         }
@@ -133,7 +136,7 @@ impl Things {
     }
 
     fn add_inside(&mut self, above: Id, value: &str, at: SystemTime) -> Result<Id> {
-        let id = self.add_thing(value, false, at)?;
+        let id = self.add_thing(value, false, None, at)?;
         self.add_link(Some(above), id, at)?;
         Ok(id)
     }
@@ -170,11 +173,14 @@ impl Things {
         if !thing.is_set() {
             return Ok(thing.value);
         }
-        let words: Vec<String> = self
+        let mut words: Vec<String> = self
             .details(id)?
             .into_iter()
             .map(|(name, value)| format!("{name}={}", quoted(&value)))
             .collect();
+        if let Some(date) = thing.date {
+            words.push(format!("date={date}"));
+        }
         Ok(words.join(" "))
     }
 

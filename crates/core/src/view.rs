@@ -1,5 +1,7 @@
 use std::collections::HashSet;
 
+use jiff::civil::Date;
+
 use crate::{Id, Result, Things};
 
 /// One match of a path and everything under it.
@@ -16,6 +18,7 @@ pub struct Shown {
     /// The shown id, of a piece.
     pub id: Option<String>,
     pub value: String,
+    pub date: Option<Date>,
 }
 
 pub enum Line {
@@ -24,6 +27,7 @@ pub enum Line {
         /// The shown id, of a piece.
         id: Option<String>,
         value: String,
+        date: Option<Date>,
         /// Already open above this line, so not opened again.
         again: bool,
     },
@@ -125,6 +129,7 @@ impl Things {
             depth,
             id: shown,
             value: self.text(id)?,
+            date: self.thing(id)?.date,
             again,
         });
         // A set is all on its line.
@@ -149,6 +154,7 @@ impl Things {
                     depth: 0,
                     id: self.shown(id)?,
                     value: self.text(id)?,
+                    date: self.thing(id)?.date,
                     again: false,
                 })
             })
@@ -160,6 +166,7 @@ impl Things {
             paths: self.places(id, None)?,
             id: self.shown(id)?,
             value: self.text(id)?,
+            date: self.thing(id)?.date,
         })
     }
 

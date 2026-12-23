@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod date;
 mod db;
 mod delete;
 mod edit;

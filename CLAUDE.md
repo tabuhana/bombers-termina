@@ -29,18 +29,20 @@ crates/core/src/      the library. Never prints, reads keys or touches the netwo
   watch.rs            hearing of what any program saves
   things.rs           writing, and `+`
   sets.rs             details typed together: reading, saving and showing a set
+  date.rs             reading `date=2026-12-12`
   delete.rs           delete, and exact paths
   moving.rs           move, and joining two sections
   ties.rs             linking two sections, and unlinking them
   ids.rs              the id a piece is shown and typed with
   path.rs             finding a path and climbing
   view.rs             the ladder, the top, get
-  timeline.rs         what was written, newest first
+  timeline.rs         what was written, by the day it happened
   search.rs           words, forgiving typos
   million.rs          the ignored speed test
   testing.rs          what core's tests share
 crates/cli/src/       the `bnb` program over core
   args.rs             the commands (clap)
+  date.rs             `@dec12`, written out before core sees it
   run.rs              what each command does
   show.rs             how things print
   complete.rs         what Tab offers (clap_complete's dynamic engine)
@@ -69,6 +71,10 @@ a higher one is refused. Changing a table: raise it and carry the old data over.
 A set (`reps=12 weight=60`) is a thing with an empty value and `written` true.
 Under it hangs one thing per name, and under that its values, both `written` false.
 
+`date` is the day a thing happened, `2026-12-12`, or NULL when that wasn't said: then it
+counts on the local day it was written. It is a column, never a detail or words to
+search. Core knows no time zone and no today: the caller turns times into days.
+
 A name's key is its handle, or its folded text when it has no handle; past 64
 characters it is the first 64 plus an FNV-1a hash of the whole.
 
@@ -94,6 +100,8 @@ bnb biology + gardening "Plants make sugar."  one thing in two places
 bnb biology + gardening                       link two sections, neither inside the other
 bnb biology + gardening <id>                  a piece of gardening's, in biology too
 bnb workout monday bench reps=12 weight=60    details that belong together: one set
+bnb weight 80.2 date=2026-12-12               the day it happened; last, or among details
+bnb weight 80.2 @dec12                        the same, short for this year
 bnb view [path]
 bnb get <path>                                just the data
 bnb search <words>
@@ -103,6 +111,7 @@ bnb delete <path> -r                          a section and everything in it
 bnb delete biology + gardening                take the link away
 bnb move <path> [id] to <path>                a piece by id, a section by name; `to top`
 bnb edit <path> <id> "new text"               a piece by id; `weight=65` for one detail
+bnb edit <path> <id> @dec12                   set the day; new text can go with it
 bnb edit <path> <section> <name>              rename a section
 bnb undo                                      the last command; again goes further back
 bnb redo                                      what undo took back, until something changes
@@ -121,7 +130,9 @@ bnb -h/--help, -v/--version
 - A section moved to where one of its name is becomes one with it; so does one
   renamed to a name that is there.
 - Edit keeps a thing's id, places and time.
-
+- A date is typed in those two forms only (his call). Any other `date=...`, and any other
+  single word that starts with `@`, is refused: a typo must not become text. Only a
+  piece takes one. PowerShell drops an unquoted `@dec12` before `bnb` sees it.
 - Command words count only when first. Anything else writes.
 - Writing finds or makes each step under the one before, and never skips one.
   The value is always added, unless a thing of that name there holds things:

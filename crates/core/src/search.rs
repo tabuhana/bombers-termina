@@ -1,10 +1,12 @@
 use std::collections::BTreeSet;
 
+use crate::date::read_date;
 use crate::names::words;
 use crate::{Entry, Id, Result, Things};
 
 impl Things {
     /// The things that have every word, newest first; a set has its details' words.
+    /// A query that is a date also finds what has that date.
     pub fn search(&self, query: &str) -> Result<Vec<Entry>> {
         self.read(|| self.with_every_word(query))
     }
@@ -27,7 +29,15 @@ impl Things {
                 }
             }
         }
-        found.into_iter().rev().map(|id| self.entry(id)).collect()
+        if let Ok(date) = read_date(query) {
+            let sql = "SELECT id FROM things WHERE date = ?1";
+            found.extend(self.ids(sql, [date.to_string()])?);
+        }
+        found
+            .into_iter()
+            .rev()
+            .map(|id| self.entry(id, None))
+            .collect()
     }
 
     // Typos are forgiven only when no word is or starts as typed.
@@ -100,6 +110,15 @@ fn distance(a: &str, b: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_date_is_found_whole_and_never_by_its_parts() {
+        let things = crate::testing::filled(&[&["log", "x", "date=2026-12-14"]]);
+
+        assert!(things.search("12").unwrap().is_empty());
+        assert!(things.search("2026").unwrap().is_empty());
+        assert_eq!(things.search("2026-12-14").unwrap().len(), 1);
+    }
 
     #[test]
     fn counts_typos() {

@@ -1,7 +1,10 @@
 //! How fast it is with a lot in it. Run with:
 //! `cargo test --release -p termina-core a_million_things -- --ignored --nocapture`
 
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime};
+
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 
 use crate::{Error, Things, Written};
 
@@ -153,9 +156,14 @@ fn a_million_things() {
     let typo = timed("a typo", || things.search("zyzyvas").unwrap());
     println!("  {} found", typo.len());
     let latest = timed("the latest timeline", || {
-        let day = |at: SystemTime| at.duration_since(UNIX_EPOCH).unwrap().as_secs() / 86_400;
-        let first = day(SystemTime::now()) - 6;
-        things.timeline(&[], |at| day(at) >= first).unwrap()
+        let day = |at: SystemTime| {
+            Timestamp::try_from(at)
+                .unwrap()
+                .to_zoned(TimeZone::UTC)
+                .date()
+        };
+        let first = day(SystemTime::now() - Duration::from_secs(6 * 86_400));
+        things.timeline(&[], day, |shown| shown >= first).unwrap()
     });
     println!("  {} shown", latest.entries.len());
     let more = timed("one more payment", || {

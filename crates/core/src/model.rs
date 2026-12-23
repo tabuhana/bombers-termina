@@ -1,5 +1,7 @@
 use std::time::SystemTime;
 
+use jiff::civil::Date;
+
 pub type Id = ulid::Ulid;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -8,6 +10,8 @@ pub struct Thing {
     pub value: String,
     /// False for a step made on the way to what was written.
     pub written: bool,
+    /// When it happened, if that was said.
+    pub date: Option<Date>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

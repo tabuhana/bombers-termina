@@ -755,6 +755,7 @@ dependencies = [
 name = "termina-core"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "notify",
  "rusqlite",
  "tempfile",

@@ -20,6 +20,19 @@ pub enum Error {
     DetailsLast,
     #[error("{0} has no value")]
     NoValue(String),
+    #[error("{0} is not a date; write it like date=2026-12-14")]
+    NoDate(String),
+    #[error("date= has no date; write it like date=2026-12-14")]
+    EmptyDate,
+    #[error("one date is enough")]
+    OneDate,
+    #[error(
+        "a date goes with something new; for a piece that is there: \
+         bnb edit weight <id> date=2026-12-14"
+    )]
+    DateNew,
+    #[error("{0} is a section, and only a piece has a date")]
+    DateSection(String),
     #[error("can't link {0} to itself")]
     Itself(String),
     #[error("{name} is already in {place}")]

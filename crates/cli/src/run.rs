@@ -6,7 +6,7 @@ use jiff::tz::TimeZone;
 use termina_core::Things;
 
 use crate::args::{Command, Shell};
-use crate::show;
+use crate::{date, show};
 
 const DAYS: usize = 7;
 
@@ -19,26 +19,38 @@ pub struct Env {
 }
 
 pub fn run(command: Command, things: &mut Things, env: &Env, out: &mut impl Write) -> Result<()> {
+    let year = show::day(env.now, &env.zone).year();
     match command {
-        Command::Write(words) => show::written(out, &things.write(&words, env.now)?)?,
-        Command::View { path } if path.is_empty() => show::top(out, env.width, &things.top()?)?,
-        Command::View { path } => show::trees(out, env.width, &things.view(&path)?)?,
+        Command::Write(words) => {
+            let words = date::spelled(&words, year)?;
+            show::written(out, &things.write(&words, env.now)?, year)?;
+        }
+        Command::View { path } if path.is_empty() => {
+            show::top(out, env.width, &things.top()?, year)?;
+        }
+        Command::View { path } => show::trees(out, env.width, &things.view(&path)?, year)?,
         Command::Get { path } => {
             for value in things.get_under(&path)? {
                 writeln!(out, "{value}")?;
             }
         }
         Command::Search { words } => {
-            show::found(out, env.width, &things.search(&words.join(" "))?)?;
+            let query = date::sought(&words, year);
+            show::found(out, env.width, &things.search(&query)?, year)?;
         }
         Command::Timeline { path, all } => timeline(things, env, out, &path, all)?,
         Command::Delete { path, recursive } => {
             show::deleted(out, &things.delete(&path, recursive, env.now)?)?;
         }
-        Command::Move { words } => show::moved(out, &things.move_thing(&words, env.now)?)?,
-        Command::Edit { words } => show::edited(out, &things.edit(&words, env.now)?)?,
-        Command::Undo => show::undone(out, things.undo(env.now)?.as_ref())?,
-        Command::Redo => show::redone(out, things.redo(env.now)?.as_ref())?,
+        Command::Move { words } => {
+            show::moved(out, &things.move_thing(&words, env.now)?, year)?;
+        }
+        Command::Edit { words } => {
+            let words = date::spelled(&words, year)?;
+            show::edited(out, &things.edit(&words, env.now)?, year)?;
+        }
+        Command::Undo => show::undone(out, things.undo(env.now)?.as_ref(), year)?,
+        Command::Redo => show::redone(out, things.redo(env.now)?.as_ref(), year)?,
         Command::Completion { shell } => completion(out, shell)?,
     }
     Ok(())
@@ -53,15 +65,15 @@ fn timeline(
 ) -> Result<()> {
     let mut days = 0;
     let mut last = None;
-    let timeline = things.timeline(path, |at| {
-        let day = show::day(at, &env.zone);
+    let day_of = |at| show::day(at, &env.zone);
+    let timeline = things.timeline(path, day_of, |day| {
         if last != Some(day) {
             last = Some(day);
             days += 1;
         }
         all || days <= DAYS
     })?;
-    show::days(out, env.width, &env.zone, &timeline.entries)?;
+    show::days(out, env.width, &timeline.entries)?;
     if timeline.older {
         show::older(out, path)?;
     }

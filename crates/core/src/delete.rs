@@ -384,7 +384,8 @@ mod tests {
         assert!(things.search("thorns").unwrap().is_empty());
         assert!(things.view(&owned(&["roses"])).is_err());
         assert!(things.get_under(&owned(&["garden"])).is_err());
-        assert_eq!(things.timeline(&[], |_| true).unwrap().entries.len(), 1);
+        let timeline = things.timeline(&[], |_| jiff::civil::Date::ZERO, |_| true);
+        assert_eq!(timeline.unwrap().entries.len(), 1);
         assert_eq!(things.next_names(&[]).unwrap(), ["kitchen"]);
     }
 

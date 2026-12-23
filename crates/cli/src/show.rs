@@ -11,15 +11,16 @@ use termina_core::{
 // Where a value is cut when it is only being named.
 const CUT: usize = 60;
 
-pub fn written(out: &mut impl Write, written: &Written) -> Result<()> {
+pub fn written(out: &mut impl Write, written: &Written, year: i16) -> Result<()> {
     match written {
         Written::Added {
             paths,
             id,
             value,
+            date,
             new,
         } => {
-            placed(out, paths, id, value)?;
+            placed(out, paths, &lead(id, *date, year), value)?;
             made(out, new)?;
         }
         Written::Already(path) => {
@@ -75,38 +76,39 @@ pub fn deleted(out: &mut impl Write, deleted: &Deleted) -> Result<()> {
     Ok(())
 }
 
-pub fn moved(out: &mut impl Write, moved: &Moved) -> Result<()> {
+pub fn moved(out: &mut impl Write, moved: &Moved, year: i16) -> Result<()> {
     writeln!(out, "Moved to {}", place_of(&moved.path))?;
-    writeln!(out, "  {}{}", lead(&moved.id), short(&moved.value))?;
+    let lead = lead(&moved.id, moved.date, year);
+    writeln!(out, "  {lead}{}", short(&moved.value))?;
     joined_with(out, &moved.joined)?;
     made(out, &moved.new)
 }
 
-pub fn edited(out: &mut impl Write, edited: &Edited) -> Result<()> {
+pub fn edited(out: &mut impl Write, edited: &Edited, year: i16) -> Result<()> {
     match edited {
         Edited::Changed { now, joined } => {
-            placed(out, &now.paths, &now.id, &now.value)?;
+            placed(out, &now.paths, &lead(&now.id, now.date, year), &now.value)?;
             joined_with(out, joined)
         }
         Edited::Already(value) => writeln!(out, "It is already {}", short(value)),
     }
 }
 
-pub fn undone(out: &mut impl Write, step: Option<&Step>) -> Result<()> {
+pub fn undone(out: &mut impl Write, step: Option<&Step>, year: i16) -> Result<()> {
     match step {
-        Some(step) => stepped(out, "Undid", step),
+        Some(step) => stepped(out, "Undid", step, year),
         None => writeln!(out, "Nothing to undo"),
     }
 }
 
-pub fn redone(out: &mut impl Write, step: Option<&Step>) -> Result<()> {
+pub fn redone(out: &mut impl Write, step: Option<&Step>, year: i16) -> Result<()> {
     match step {
-        Some(step) => stepped(out, "Redid", step),
+        Some(step) => stepped(out, "Redid", step, year),
         None => writeln!(out, "Nothing to redo"),
     }
 }
 
-fn stepped(out: &mut impl Write, verb: &str, step: &Step) -> Result<()> {
+fn stepped(out: &mut impl Write, verb: &str, step: &Step, year: i16) -> Result<()> {
     let did = match step.did {
         Did::Write => "write",
         Did::Delete => "delete",
@@ -118,7 +120,13 @@ fn stepped(out: &mut impl Write, verb: &str, step: &Step) -> Result<()> {
         Did::Redo => "redo",
     };
     writeln!(out, "{verb} the {did}")?;
-    placed(out, &step.thing.paths, &step.thing.id, &step.thing.value)?;
+    let thing = &step.thing;
+    placed(
+        out,
+        &thing.paths,
+        &lead(&thing.id, thing.date, year),
+        &thing.value,
+    )?;
     if step.joined {
         writeln!(out, "Joined with the section already there")?;
     }
@@ -126,14 +134,9 @@ fn stepped(out: &mut impl Write, verb: &str, step: &Step) -> Result<()> {
 }
 
 // A value under the places it is in, on its own when it is only at the top.
-fn placed(
-    out: &mut impl Write,
-    paths: &[Vec<String>],
-    id: &Option<String>,
-    value: &str,
-) -> Result<()> {
+fn placed(out: &mut impl Write, paths: &[Vec<String>], lead: &str, value: &str) -> Result<()> {
     let places = places(paths);
-    let value = format!("{}{}", lead(id), short(value));
+    let value = format!("{lead}{}", short(value));
     if places.is_empty() {
         writeln!(out, "{value}")
     } else {
@@ -148,25 +151,25 @@ fn joined_with(out: &mut impl Write, joined: &Option<String>) -> Result<()> {
     Ok(())
 }
 
-pub fn top(out: &mut impl Write, width: Option<usize>, lines: &[Line]) -> Result<()> {
+pub fn top(out: &mut impl Write, width: Option<usize>, lines: &[Line], year: i16) -> Result<()> {
     if lines.is_empty() {
         writeln!(out, "Nothing yet")?;
     }
-    ladder(out, width, lines)
+    ladder(out, width, lines, year)
 }
 
-pub fn trees(out: &mut impl Write, width: Option<usize>, trees: &[Tree]) -> Result<()> {
+pub fn trees(out: &mut impl Write, width: Option<usize>, trees: &[Tree], year: i16) -> Result<()> {
     for (index, tree) in trees.iter().enumerate() {
         if index > 0 {
             writeln!(out)?;
         }
         text(out, width, 0, "", &route(&tree.path))?;
-        ladder(out, width, &tree.under)?;
+        ladder(out, width, &tree.under, year)?;
     }
     Ok(())
 }
 
-fn ladder(out: &mut impl Write, width: Option<usize>, lines: &[Line]) -> Result<()> {
+fn ladder(out: &mut impl Write, width: Option<usize>, lines: &[Line], year: i16) -> Result<()> {
     let mut before = None;
     for line in lines {
         before = Some(match line {
@@ -174,6 +177,7 @@ fn ladder(out: &mut impl Write, width: Option<usize>, lines: &[Line]) -> Result<
                 depth,
                 id,
                 value,
+                date,
                 again,
             } => {
                 let shown = if *again {
@@ -181,7 +185,7 @@ fn ladder(out: &mut impl Write, width: Option<usize>, lines: &[Line]) -> Result<
                 } else {
                     value.trim_end().to_string()
                 };
-                text(out, width, depth * 2, &lead(id), &shown)?;
+                text(out, width, depth * 2, &lead(id, *date, year), &shown)?;
                 *depth
             }
             Line::Linked { depth, places } => {
@@ -198,11 +202,18 @@ fn ladder(out: &mut impl Write, width: Option<usize>, lines: &[Line]) -> Result<
     Ok(())
 }
 
-pub fn found(out: &mut impl Write, width: Option<usize>, entries: &[Entry]) -> Result<()> {
+pub fn found(
+    out: &mut impl Write,
+    width: Option<usize>,
+    entries: &[Entry],
+    year: i16,
+) -> Result<()> {
     if entries.is_empty() {
         writeln!(out, "Nothing found")?;
     }
-    by_place(out, width, 0, entries)
+    by_place(out, width, 0, entries, |entry| {
+        lead(&entry.id, entry.date, year)
+    })
 }
 
 pub fn day(at: SystemTime, zone: &TimeZone) -> Date {
@@ -212,23 +223,19 @@ pub fn day(at: SystemTime, zone: &TimeZone) -> Date {
         .date()
 }
 
-pub fn days(
-    out: &mut impl Write,
-    width: Option<usize>,
-    zone: &TimeZone,
-    entries: &[Entry],
-) -> Result<()> {
+pub fn days(out: &mut impl Write, width: Option<usize>, entries: &[Entry]) -> Result<()> {
     if entries.is_empty() {
         writeln!(out, "Nothing yet")?;
     }
-    let same_day = |a: &Entry, b: &Entry| day(a.at, zone) == day(b.at, zone);
-    for (index, entries) in entries.chunk_by(same_day).enumerate() {
+    for (index, entries) in entries.chunk_by(|a, b| a.day == b.day).enumerate() {
         if index > 0 {
             writeln!(out)?;
         }
-        let day = day(entries[0].at, zone);
-        writeln!(out, "{}", day.strftime("%A, %B %-d, %Y"))?;
-        by_place(out, width, 2, entries)?;
+        if let Some(day) = entries[0].day {
+            writeln!(out, "{}", day.strftime("%A, %B %-d, %Y"))?;
+        }
+        // The heading says the day, so no line does.
+        by_place(out, width, 2, entries, |entry| lead(&entry.id, None, 0))?;
     }
     Ok(())
 }
@@ -247,12 +254,13 @@ fn by_place(
     width: Option<usize>,
     indent: usize,
     entries: &[Entry],
+    lead: impl Fn(&Entry) -> String,
 ) -> Result<()> {
     let mut last = None;
     for entry in entries {
         // A thing that is only at the top is its own place line.
         if entry.places.is_empty() {
-            text(out, width, indent, &lead(&entry.id), &entry.value)?;
+            text(out, width, indent, &lead(entry), &entry.value)?;
             last = None;
             continue;
         }
@@ -260,7 +268,7 @@ fn by_place(
             text(out, width, indent, "", &places(&entry.places))?;
             last = Some(&entry.above);
         }
-        text(out, width, indent + 2, &lead(&entry.id), &entry.value)?;
+        text(out, width, indent + 2, &lead(entry), &entry.value)?;
     }
     Ok(())
 }
@@ -292,9 +300,19 @@ fn text(
     Ok(())
 }
 
-// What goes before a value: its id, when it has one.
-fn lead(id: &Option<String>) -> String {
-    id.as_ref().map_or_else(String::new, |id| format!("{id}  "))
+// What goes before a value: its id and its date, when it has them.
+fn lead(id: &Option<String>, date: Option<Date>, year: i16) -> String {
+    let mut lead = id.as_ref().map_or_else(String::new, |id| format!("{id}  "));
+    if let Some(date) = date {
+        let form = match date.year() == year {
+            true => "%b %-d",
+            false => "%b %-d, %Y",
+        };
+        // Padded to the width of `Dec 14`, so that what follows lines up.
+        let day = date.strftime(form).to_string();
+        lead.push_str(&format!("{day:<6}  "));
+    }
+    lead
 }
 
 fn made(out: &mut impl Write, new: &[String]) -> Result<()> {

@@ -2,13 +2,15 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use jiff::civil::Date;
+use rusqlite::types::Type;
 use rusqlite::{Connection, Params, Row, Transaction, TransactionBehavior};
 use ulid::Generator;
 
 use crate::undo::Done;
 use crate::{Error, Id, Link, Result, Thing};
 
-const FORMAT: i64 = 3;
+const FORMAT: i64 = 4;
 // What format 2 added to a format 1 file.
 const TURNS: &str = "CREATE TABLE turns (
     number INTEGER PRIMARY KEY,
@@ -28,6 +30,14 @@ const TIES: &str = "
     CREATE UNIQUE INDEX ties_other ON ties (other, one);
     ALTER TABLE changes ADD COLUMN one BLOB;
     ALTER TABLE changes ADD COLUMN other BLOB;
+";
+// What format 4 added.
+const DATES: &str = "
+    ALTER TABLE things ADD COLUMN date TEXT;
+    ALTER TABLE changes ADD COLUMN date TEXT;
+    DROP INDEX things_written;
+    CREATE INDEX things_undated ON things (id) WHERE written AND date IS NULL;
+    CREATE INDEX things_dated ON things (date, id) WHERE date IS NOT NULL;
 ";
 // How long a program waits for its turn to save.
 const WAIT: Duration = Duration::from_secs(5);
@@ -132,12 +142,13 @@ impl Things {
     pub(crate) fn thing(&self, id: Id) -> Result<Thing> {
         let mut statement = self
             .db
-            .prepare_cached("SELECT value, written FROM things WHERE id = ?1")?;
+            .prepare_cached("SELECT value, written, date FROM things WHERE id = ?1")?;
         Ok(statement.query_row([id.to_bytes()], |row| {
             Ok(Thing {
                 id,
                 value: row.get(0)?,
                 written: row.get(1)?,
+                date: optional_date(row, 2)?,
             })
         })?)
     }
@@ -236,6 +247,15 @@ pub(crate) fn optional_id(row: &Row, column: usize) -> rusqlite::Result<Option<I
     Ok(row.get::<_, Option<[u8; 16]>>(column)?.map(Id::from_bytes))
 }
 
+pub(crate) fn optional_date(row: &Row, column: usize) -> rusqlite::Result<Option<Date>> {
+    let Some(text) = row.get::<_, Option<String>>(column)? else {
+        return Ok(None);
+    };
+    text.parse::<Date>().map(Some).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(column, Type::Text, Box::new(error))
+    })
+}
+
 // Makes the file ready, whether this program is the first to have it or not.
 fn prepare(db: &Connection) -> Result<()> {
     let format = || db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0));
@@ -255,11 +275,14 @@ fn prepare(db: &Connection) -> Result<()> {
                     [Id::new().to_bytes()],
                 )?;
             }
-            old @ (1 | 2) => {
+            old @ 1..=3 => {
                 if old == 1 {
                     db.execute_batch(TURNS)?;
                 }
-                db.execute_batch(TIES)?;
+                if old < 3 {
+                    db.execute_batch(TIES)?;
+                }
+                db.execute_batch(DATES)?;
             }
             _ => return Ok(()),
         }
@@ -272,6 +295,7 @@ fn prepare(db: &Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Did;
     use crate::testing::{owned, saved};
 
     fn two(folder: &Path) -> (Things, Things) {
@@ -434,6 +458,78 @@ mod tests {
         assert!(things.undo(SystemTime::now()).unwrap().is_none());
     }
 
+    // Takes back what format 4 added.
+    const UNDATE: &str = "
+        DROP INDEX things_undated;
+        DROP INDEX things_dated;
+        ALTER TABLE things DROP COLUMN date;
+        ALTER TABLE changes DROP COLUMN date;
+        CREATE INDEX things_written ON things (id) WHERE written;
+    ";
+
+    // The tables and indexes, spacing aside.
+    fn shape(things: &Things) -> Vec<String> {
+        let mut statement = things
+            .db
+            .prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name")
+            .unwrap();
+        statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(|sql| sql.unwrap().split_whitespace().collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_format_3_file_keeps_every_row_and_can_take_a_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("termina.db");
+        let mut things = Things::open(&file).unwrap();
+        let now = SystemTime::now();
+        for words in [
+            &["garden", "roses"][..],
+            &["spending", "date=books", "amount=1"],
+            &["garden", "+", "spending"],
+        ] {
+            let words = owned(words);
+            // Format 3 knew `date` as a detail like any other.
+            if words.iter().any(|word| word.starts_with("date=")) {
+                things
+                    .save(|things| {
+                        let place = things.walk(&words[..1], &mut Vec::new(), now)?;
+                        let details = [("date", "books"), ("amount", "1")];
+                        let (_, set) =
+                            things.put_set(vec![place], &details, None, Vec::new(), now)?;
+                        Ok(((), Done::of(Did::Write, set)))
+                    })
+                    .unwrap();
+            } else {
+                things.write(&words, now).unwrap();
+            }
+        }
+        let rows = saved(&things);
+        let changes = things.changes_since(0).unwrap();
+        things.db.execute_batch(UNDATE).unwrap();
+        things.db.execute_batch("PRAGMA user_version = 3;").unwrap();
+        drop(things);
+
+        let mut things = Things::open(&file).unwrap();
+        assert_eq!(saved(&things), rows);
+        assert_eq!(things.changes_since(0).unwrap(), changes);
+        let words = owned(&["garden", "lilies", "date=2026-12-12"]);
+        things.write(&words, now).unwrap();
+        assert_eq!(things.search("2026-12-12").unwrap().len(), 1);
+        assert_eq!(shape(&things), shape(&Things::in_memory().unwrap()));
+    }
+
+    #[test]
+    fn a_carried_file_has_the_tables_of_a_new_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let things = Things::open(&format_1(dir.path())).unwrap();
+
+        assert_eq!(shape(&things), shape(&Things::in_memory().unwrap()));
+    }
+
     #[test]
     fn a_format_2_file_keeps_everything_and_its_turns_still_undo() {
         let dir = tempfile::tempdir().unwrap();
@@ -450,10 +546,11 @@ mod tests {
             .execute_batch(
                 "DROP TABLE ties;
                  ALTER TABLE changes DROP COLUMN one;
-                 ALTER TABLE changes DROP COLUMN other;
-                 PRAGMA user_version = 2;",
+                 ALTER TABLE changes DROP COLUMN other;",
             )
             .unwrap();
+        things.db.execute_batch(UNDATE).unwrap();
+        things.db.execute_batch("PRAGMA user_version = 2;").unwrap();
         drop(things);
 
         let mut things = Things::open(&file).unwrap();

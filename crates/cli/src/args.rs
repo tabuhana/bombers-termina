@@ -7,6 +7,7 @@ use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand, V
 const HELP: &str = "\
 \x1b[1;4mUsage:\x1b[0m
   bnb <PATH> <VALUE>              Write something
+  bnb <PATH> <VALUE> <DATE>       Write it on a day: @dec12 or date=2026-12-12
   bnb <PATH> + <PATH> <VALUE>     Write it in both places
   bnb <PATH> + <PATH>             Link two sections
 
@@ -16,6 +17,7 @@ const HELP: &str = "\
   bnb search <WORDS>              Find something by its words
   bnb timeline [PATH]             What you wrote, newest first
   bnb edit <PATH> <ID> <VALUE>    Reword something
+  bnb edit <PATH> <ID> <DATE>     Set the day it happened
   bnb edit <PATH> <NAME>          Rename a section
   bnb move <PATH> [ID] to <PATH>  Move something
   bnb delete <PATH> <ID>          Delete something
@@ -90,7 +92,9 @@ pub enum Command {
         words: Vec<String>,
     },
     /// Reword something, or rename a section
-    #[command(override_usage = "bnb edit <PATH> <ID> <VALUE>\n       bnb edit <PATH> <NAME>")]
+    #[command(
+        override_usage = "bnb edit <PATH> <ID> <VALUE>\n       bnb edit <PATH> <ID> <DATE>\n       bnb edit <PATH> <NAME>"
+    )]
     Edit {
         // The new text may start with a dash.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]

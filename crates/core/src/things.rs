@@ -1,5 +1,8 @@
 use std::time::SystemTime;
 
+use jiff::civil::Date;
+
+use crate::date::take_date;
 use crate::names::{key, typed};
 use crate::path::called;
 use crate::sets::{detail, split_details};
@@ -14,6 +17,7 @@ pub enum Written {
         /// The value's shown id, when it is a piece.
         id: Option<String>,
         value: String,
+        date: Option<Date>,
         /// The steps that had to be made.
         new: Vec<String>,
     },
@@ -56,6 +60,12 @@ impl Things {
         let Some((&whole, others)) = groups.split_last() else {
             return Err(Error::Empty);
         };
+        // Out first, so that a date never makes a set.
+        let (whole, date) = take_date(whole)?;
+        let whole = whole.as_slice();
+        if date.is_some() && whole.is_empty() {
+            return Err(Error::DateNew);
+        }
         let (mut last, details) = split_details(whole);
         let mut steps = others.iter().copied().chain([last]).flatten();
         if steps.any(|word| detail(word).is_some()) {
@@ -84,6 +94,9 @@ impl Things {
             && value.is_some()
             && let Some(end) = self.section_at(whole)?
         {
+            if date.is_some() {
+                return Err(Error::DateNew);
+            }
             let ends = places
                 .into_iter()
                 .filter_map(|place| place.above.map(|id| (id, place.path)))
@@ -93,9 +106,10 @@ impl Things {
             return Ok((written, Done::of(Did::Link, thing)));
         }
         let place = self.walk(last, &mut new, at)?;
-        // An id is only looked for where the last path leads.
+        // An id is only looked for where the last path leads. With a date it is
+        // no text either: `edit` was left out.
         let by_id = match value {
-            Some(value) if plus => self.with_id(place.above, value)?,
+            Some(value) if plus || date.is_some() => self.with_id(place.above, value)?,
             _ => None,
         };
         add_place(&mut places, place);
@@ -105,9 +119,12 @@ impl Things {
                     Some(id) => Some(id),
                     None => self.meant(&places, value, &new, plus)?,
                 };
-                self.put_value(places, meant, value, new, at)?
+                if date.is_some() && meant.is_some() {
+                    return Err(Error::DateNew);
+                }
+                self.put_value(places, meant, value, date, new, at)?
             }
-            None => self.put_set(places, &details, new, at)?,
+            None => self.put_set(places, &details, date, new, at)?,
         };
         Ok((written, Done::of(Did::Write, thing)))
     }
@@ -129,7 +146,7 @@ impl Things {
             let id = match self.step(place.above, &key)? {
                 Some(id) => id,
                 None => {
-                    let id = self.add_thing(step, false, at)?;
+                    let id = self.add_thing(step, false, None, at)?;
                     self.add_link(place.above, id, at)?;
                     new.push((id, step.clone()));
                     id
@@ -201,12 +218,13 @@ impl Things {
         places: Vec<Place>,
         meant: Option<Id>,
         value: &str,
+        date: Option<Date>,
         new: Vec<(Id, String)>,
         at: SystemTime,
     ) -> Result<(Written, Id)> {
         let thing = match meant {
             Some(id) => id,
-            None => self.add_thing(value, true, at)?,
+            None => self.add_thing(value, true, date, at)?,
         };
         if places.iter().any(|place| place.above == Some(thing)) {
             return Err(Error::Itself(self.text(thing)?));
@@ -241,6 +259,7 @@ impl Things {
             paths: places.into_iter().map(|place| place.path).collect(),
             id: self.shown(thing)?,
             value: self.text(thing)?,
+            date: self.thing(thing)?.date,
             new: new.into_iter().map(|(_, name)| name).collect(),
         })
     }

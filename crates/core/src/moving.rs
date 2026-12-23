@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::SystemTime;
 
+use jiff::civil::Date;
+
 use crate::delete::Target;
 use crate::names::key;
 use crate::things::Place;
@@ -14,6 +16,7 @@ pub struct Moved {
     /// The shown id, of a piece.
     pub id: Option<String>,
     pub value: String,
+    pub date: Option<Date>,
     /// The section already there that it became one with.
     pub joined: Option<String>,
     /// The steps that had to be made.
@@ -93,6 +96,7 @@ impl Things {
             path,
             id: self.shown(result)?,
             value,
+            date: self.thing(result)?.date,
             joined,
             new: new.into_iter().map(|(_, name)| name).collect(),
         };

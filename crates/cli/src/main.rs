@@ -1,5 +1,6 @@
 mod args;
 mod complete;
+mod date;
 mod file;
 mod run;
 mod show;
