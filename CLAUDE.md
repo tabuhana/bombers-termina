@@ -167,6 +167,8 @@ bnb -h/--help, -v/--version
 - No OS branches unless the OS forces one. Line endings are LF (`.gitattributes`).
 - One heavy job at a time: ask Conductor for a GO before `scripts/check.sh` or
   any cargo build, and say when the machine is free.
-- He approves the full command list before each commit. Push after each commit
-  (`tabuhana/bombers-termina`, private).
+- Which commands there are, and how they look, is settled with him before building.
+- Commit and push (`tabuhana/bombers-termina`, private) when a piece of work is done and
+  its checks pass, without asking him. When there is something to try, say it is ready
+  and give the install line.
 - Never use the user's real name in code, comments or commits.
