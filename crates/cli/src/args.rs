@@ -14,6 +14,7 @@ const HELP: &str = "\
 \x1b[1;4mCommands:\x1b[0m
   bnb view [PATH]                 Look at what is in a section
   bnb get <PATH>                  Just the text in it
+  bnb get <PATH> --all            And all that is under it
   bnb search <WORDS>              Find something by its words
   bnb timeline [PATH]             What you wrote, newest first
   bnb edit <PATH> <ID> <VALUE>    Reword something
@@ -62,10 +63,13 @@ pub enum Command {
         path: Vec<String>,
     },
     /// Just the text in a section
-    #[command(override_usage = "bnb get <PATH>")]
+    #[command(override_usage = "bnb get <PATH> [--all]")]
     Get {
         #[arg(required = true, hide = true)]
         path: Vec<String>,
+        /// All that is under it, not only the first level
+        #[arg(long)]
+        all: bool,
     },
     /// Find something by its words, and see where it is
     #[command(override_usage = "bnb search <WORDS>")]

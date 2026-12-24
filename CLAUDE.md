@@ -110,7 +110,7 @@ bnb weight 80.2 @dec12                        the same, short for this year; als
                                               @mon to @sun (the next) and @lastmon to
                                               @lastsun (the last), never today
 bnb view [path]
-bnb get <path>                                just the data
+bnb get <path> [--all]                        just the data; all levels with --all
 bnb search <words>
 bnb timeline [path] [--all]                   the latest 7 days unless --all
 bnb delete <path> <id>                        one piece

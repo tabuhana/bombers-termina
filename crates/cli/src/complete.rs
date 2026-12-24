@@ -63,8 +63,8 @@ fn offered(things: &Things, before: &[String], typed: &str) -> termina_core::Res
             words.extend(COMMANDS.map(String::from));
             Some(Vec::new())
         }
-        Some("view" | "get") => Some(before[1..].to_vec()),
-        Some("timeline") => Some(
+        Some("view") => Some(before[1..].to_vec()),
+        Some("get" | "timeline") => Some(
             before[1..]
                 .iter()
                 .filter(|word| *word != "--all")
@@ -218,7 +218,9 @@ mod tests {
             assert_eq!(offers(&[command], ""), ["workout", "biology"]);
             assert_eq!(offers(&[command, "workout"], "mon"), ["monday"]);
         }
-        assert_eq!(offers(&["timeline", "--all", "workout"], "mon"), ["monday"]);
+        for command in ["get", "timeline"] {
+            assert_eq!(offers(&[command, "--all", "workout"], "mon"), ["monday"]);
+        }
         assert!(offers(&["search"], "").is_empty());
         assert_eq!(offers(&["completion"], "p"), ["powershell"]);
     }

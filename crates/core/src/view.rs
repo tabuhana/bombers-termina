@@ -198,4 +198,37 @@ impl Things {
         }
         Ok(values)
     }
+
+    /// The values under each match, all the way down, each with how deep it is.
+    pub fn get_all(&self, path: &[String]) -> Result<Vec<(usize, String)>> {
+        self.read(|| {
+            let mut opened = HashSet::new();
+            let mut values = Vec::new();
+            for found in self.find(path)? {
+                self.cascade(found.id, 0, &mut opened, &mut values)?;
+            }
+            Ok(values)
+        })
+    }
+
+    // A section is opened once, so a loop ends; after that it is only named.
+    fn cascade(
+        &self,
+        above: Id,
+        depth: usize,
+        opened: &mut HashSet<Id>,
+        values: &mut Vec<(usize, String)>,
+    ) -> Result<()> {
+        if !opened.insert(above) {
+            return Ok(());
+        }
+        for id in self.below(Some(above))? {
+            values.push((depth, self.as_typed(id)?));
+            // A set is all on its line.
+            if !self.thing(id)?.is_set() {
+                self.cascade(id, depth + 1, opened, values)?;
+            }
+        }
+        Ok(())
+    }
 }

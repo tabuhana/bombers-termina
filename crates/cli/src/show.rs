@@ -169,6 +169,14 @@ pub fn trees(out: &mut impl Write, width: Option<usize>, trees: &[Tree], year: i
     Ok(())
 }
 
+// Never wrapped: it is for other programs too.
+pub fn cascade(out: &mut impl Write, values: &[(usize, String)]) -> Result<()> {
+    for (depth, value) in values {
+        text(out, None, depth * 2, "", value)?;
+    }
+    Ok(())
+}
+
 fn ladder(out: &mut impl Write, width: Option<usize>, lines: &[Line], year: i16) -> Result<()> {
     let mut before = None;
     for line in lines {

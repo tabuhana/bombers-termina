@@ -30,7 +30,8 @@ pub fn run(command: Command, things: &mut Things, env: &Env, out: &mut impl Writ
             show::top(out, env.width, &things.top()?, year)?;
         }
         Command::View { path } => show::trees(out, env.width, &things.view(&path)?, year)?,
-        Command::Get { path } => {
+        Command::Get { path, all: true } => show::cascade(out, &things.get_all(&path)?)?,
+        Command::Get { path, all: false } => {
             for value in things.get_under(&path)? {
                 writeln!(out, "{value}")?;
             }

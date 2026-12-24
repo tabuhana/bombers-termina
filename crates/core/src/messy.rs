@@ -467,8 +467,10 @@ impl Messy {
             }
             let path = [thing.value];
             let mut printed = HashSet::new();
+            let mut shown = 0;
             for tree in things.view(&path).unwrap() {
                 for line in tree.under {
+                    shown += usize::from(matches!(line, Line::Thing { .. }));
                     if let Line::Thing { id: Some(id), .. } = line {
                         assert!(printed.insert(id.clone()), "{id} is printed twice");
                     }
@@ -476,6 +478,8 @@ impl Messy {
             }
             seen.extend(printed);
             things.get_under(&path).unwrap();
+            // A view prints what is shared once, this in each of its places.
+            assert!(things.get_all(&path).unwrap().len() >= shown);
             things.next_names(&path).unwrap();
             things.next_sections(&path).unwrap();
             things.timeline(&path, day, |_| true).unwrap();

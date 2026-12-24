@@ -318,6 +318,54 @@ fn values_keep_dashes_and_line_breaks() {
 }
 
 #[test]
+fn get_all_goes_all_the_way_down() {
+    let mut session = Session::new();
+    session.write(&[
+        &["anna", "favorites", "food", "butter chicken"],
+        &["anna", "favorites", "movies", "harry potter"],
+        &["anna", "favorites", "movies", "one\ntwo"],
+        &["anna", "favorites", "games", "played", "hours=9", "score=8"],
+    ]);
+
+    assert_eq!(
+        session.say(&["get", "anna", "favorites"]),
+        "food\nmovies\ngames\n"
+    );
+    let all = "food\n  butter chicken\nmovies\n  harry potter\n  one\n  two\n\
+               games\n  played\n    hours=9 score=8\n";
+    for words in [
+        &["get", "anna", "favorites", "--all"][..],
+        &["get", "--all", "favorites"],
+    ] {
+        assert_eq!(session.say(words), all);
+    }
+    assert_eq!(
+        session.say(&["get", "nowhere", "--all"]),
+        "error: nothing at nowhere\n"
+    );
+}
+
+#[test]
+fn get_all_gives_what_is_shared_in_each_place() {
+    let mut session = Session::new();
+    session.write(&[&["week", "lunch", "+", "week", "dinner", "pasta"]]);
+
+    assert_eq!(
+        session.say(&["get", "week", "--all"]),
+        "lunch\n  pasta\ndinner\n  pasta\n"
+    );
+}
+
+#[test]
+fn get_all_ends_in_a_loop() {
+    let (mut session, _) = looped();
+
+    let said = session.say(&["get", "programming", "--all"]);
+    assert_eq!(said.matches("  x\n").count(), 1, "{said}");
+    assert!(said.starts_with("video editing\n  x\n"), "{said}");
+}
+
+#[test]
 fn a_long_value_is_cut_when_written() {
     let mut session = Session::new();
     let long = "a".repeat(70);
