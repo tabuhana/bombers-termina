@@ -13,7 +13,7 @@ use jiff::tz::TimeZone;
 
 use crate::names::{key, words};
 use crate::testing::saved;
-use crate::{Error, Id, Line, Link, Things, Version, What};
+use crate::{Error, Id, Line, Link, Math, Things, Version, What};
 
 // Few enough that names meet all the time.
 const NAMES: [&str; 9] = [
@@ -480,6 +480,12 @@ impl Messy {
             things.get_under(&path).unwrap();
             // A view prints what is shared once, this in each of its places.
             assert!(things.get_all(&path).unwrap().len() >= shown);
+            for math in [Math::Sum, Math::Avg, Math::Min, Math::Max] {
+                match things.work_out(&path, true, math) {
+                    Ok(_) | Err(Error::NoNumbers(_)) => {}
+                    Err(error) => panic!("{error}"),
+                }
+            }
             things.next_names(&path).unwrap();
             things.next_sections(&path).unwrap();
             things.timeline(&path, day, |_| true).unwrap();

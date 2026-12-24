@@ -4,6 +4,7 @@ mod details;
 mod editing;
 mod linking;
 mod moving;
+mod numbers;
 mod undo;
 
 use std::time::{Duration, SystemTime};

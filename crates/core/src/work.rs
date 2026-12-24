@@ -11,7 +11,7 @@ use jiff::tz::TimeZone;
 
 use crate::ids::short_id;
 use crate::testing::owned;
-use crate::{Error, Result, Things};
+use crate::{Error, Math, Result, Things};
 
 const SMALL: u64 = 400;
 const BIG: u64 = 10 * SMALL;
@@ -80,7 +80,7 @@ fn first_rep(things: &Things) -> Result<String> {
 }
 
 // In this order, each on what the ones before left.
-const COMMANDS: [(&str, Command); 16] = [
+const COMMANDS: [(&str, Command); 17] = [
     ("a write", |things| {
         let words = owned(&["gym", "monday", "bench", "reps", "16"]);
         things.write(&words, now()).map(drop)
@@ -116,6 +116,10 @@ const COMMANDS: [(&str, Command); 16] = [
     }),
     ("a get of all of it", |things| {
         things.get_all(&owned(&["gym"])).map(drop)
+    }),
+    ("a sum", |things| {
+        let path = owned(&["gym", "reps"]);
+        things.work_out(&path, false, Math::Sum).map(drop)
     }),
     ("a search", |things| things.search("zyzzyvas").map(drop)),
     ("a timeline of the last week", |things| {

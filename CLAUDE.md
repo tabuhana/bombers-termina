@@ -36,6 +36,7 @@ crates/core/src/      the library. Never prints, reads keys or touches the netwo
   ids.rs              the id a piece is shown and typed with
   path.rs             finding a path and climbing
   view.rs             the ladder, the top, get
+  numbers.rs          adding up what get finds
   timeline.rs         what was written, by the day it happened
   search.rs           words, forgiving typos
   messy.rs            tests: long runs of commands picked by chance, all undone and redone
@@ -54,6 +55,7 @@ crates/cli/src/       the `bnb` program over core
 crates/cli/tests/
   together.rs         several programs with one file, the real `bnb` among them
   mishaps.rs          the real `bnb` killed while it saves, and with a damaged file
+  numbers.rs          that a number is printed alone, and what was left out beside it
 ```
 
 ## The data
@@ -111,6 +113,7 @@ bnb weight 80.2 @dec12                        the same, short for this year; als
                                               @lastsun (the last), never today
 bnb view [path]
 bnb get <path> [--all]                        just the data; all levels with --all
+bnb get <path> --sum                          one number from it; also --avg, --min, --max
 bnb search <words>
 bnb timeline [path] [--all]                   the latest 7 days unless --all
 bnb delete <path> <id>                        one piece
@@ -151,6 +154,9 @@ bnb -h/--help, -v/--version
 - `view` puts what also hangs elsewhere at the bottom of its section, under
   `linked: <where>` (his layout), and prints no thing twice. No "also in" text.
 - Reading a path may leave out any step; the last word is the thing.
+- Numbers are plain text, read as exact decimals only when added up. Only a piece or a
+  detail that is all number counts, once however many places it hangs in; how many
+  were left out goes to stderr.
 - Anything that walks up or down stops at a thing it is already inside.
 - Tab offers what holds things under the path so far, and everything at the top.
 

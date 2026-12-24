@@ -67,7 +67,7 @@ fn offered(things: &Things, before: &[String], typed: &str) -> termina_core::Res
         Some("get" | "timeline") => Some(
             before[1..]
                 .iter()
-                .filter(|word| *word != "--all")
+                .filter(|word| !word.starts_with("--"))
                 .cloned()
                 .collect(),
         ),
@@ -221,6 +221,7 @@ mod tests {
         for command in ["get", "timeline"] {
             assert_eq!(offers(&[command, "--all", "workout"], "mon"), ["monday"]);
         }
+        assert_eq!(offers(&["get", "--sum", "workout"], "mon"), ["monday"]);
         assert!(offers(&["search"], "").is_empty());
         assert_eq!(offers(&["completion"], "p"), ["powershell"]);
     }

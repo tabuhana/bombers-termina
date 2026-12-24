@@ -86,6 +86,12 @@ pub enum Error {
     Details,
     #[error("a section can't be called {0}: a path couldn't name it")]
     NoName(String),
+    #[error(
+        "nothing in {0} is a number; a detail is named last: bnb get workout bench weight --sum"
+    )]
+    NoNumbers(String),
+    #[error("those numbers are too big to work with")]
+    TooBig,
     #[error("Nothing to undo")]
     NothingToUndo,
     #[error("Nothing to redo")]

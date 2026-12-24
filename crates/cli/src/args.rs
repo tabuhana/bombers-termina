@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 
 use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
+use termina_core::Math;
 
 // Written out, so that each way to use a command has a line. The marks are bold
 // and underlined, as clap's own headings are.
@@ -15,6 +16,7 @@ const HELP: &str = "\
   bnb view [PATH]                 Look at what is in a section
   bnb get <PATH>                  Just the text in it
   bnb get <PATH> --all            And all that is under it
+  bnb get <PATH> --sum            Add up its numbers; also --avg, --min, --max
   bnb search <WORDS>              Find something by its words
   bnb timeline [PATH]             What you wrote, newest first
   bnb edit <PATH> <ID> <VALUE>    Reword something
@@ -63,13 +65,15 @@ pub enum Command {
         path: Vec<String>,
     },
     /// Just the text in a section
-    #[command(override_usage = "bnb get <PATH> [--all]")]
+    #[command(override_usage = "bnb get <PATH> [--all] [--sum|--avg|--min|--max]")]
     Get {
         #[arg(required = true, hide = true)]
         path: Vec<String>,
         /// All that is under it, not only the first level
         #[arg(long)]
         all: bool,
+        #[command(flatten)]
+        numbers: Numbers,
     },
     /// Find something by its words, and see where it is
     #[command(override_usage = "bnb search <WORDS>")]
@@ -120,6 +124,36 @@ pub enum Command {
     Completion { shell: Shell },
     #[command(external_subcommand)]
     Write(Vec<String>),
+}
+
+#[derive(clap::Args)]
+#[group(multiple = false)]
+pub struct Numbers {
+    /// Its numbers added up
+    #[arg(long)]
+    sum: bool,
+    /// The average of its numbers
+    #[arg(long)]
+    avg: bool,
+    /// The lowest of its numbers
+    #[arg(long)]
+    min: bool,
+    /// The highest of its numbers
+    #[arg(long)]
+    max: bool,
+}
+
+impl Numbers {
+    pub fn math(&self) -> Option<Math> {
+        [
+            (self.sum, Math::Sum),
+            (self.avg, Math::Avg),
+            (self.min, Math::Min),
+            (self.max, Math::Max),
+        ]
+        .into_iter()
+        .find_map(|(typed, math)| typed.then_some(math))
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]

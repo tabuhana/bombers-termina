@@ -186,29 +186,35 @@ impl Things {
 
     /// The values directly under each match.
     pub fn get_under(&self, path: &[String]) -> Result<Vec<String>> {
-        self.read(|| self.values_under(path))
-    }
-
-    fn values_under(&self, path: &[String]) -> Result<Vec<String>> {
-        let mut values = Vec::new();
-        for found in self.find(path)? {
-            for id in self.below(Some(found.id))? {
-                values.push(self.as_typed(id)?);
-            }
-        }
-        Ok(values)
+        self.read(|| {
+            let under = self.reached(path, false)?;
+            under.into_iter().map(|(_, id)| self.as_typed(id)).collect()
+        })
     }
 
     /// The values under each match, all the way down, each with how deep it is.
     pub fn get_all(&self, path: &[String]) -> Result<Vec<(usize, String)>> {
         self.read(|| {
-            let mut opened = HashSet::new();
-            let mut values = Vec::new();
-            for found in self.find(path)? {
-                self.cascade(found.id, 0, &mut opened, &mut values)?;
-            }
-            Ok(values)
+            let under = self.reached(path, true)?;
+            under
+                .into_iter()
+                .map(|(depth, id)| Ok((depth, self.as_typed(id)?)))
+                .collect()
         })
+    }
+
+    // What is under each match and how deep, in every place it hangs.
+    pub(crate) fn reached(&self, path: &[String], all: bool) -> Result<Vec<(usize, Id)>> {
+        let mut opened = HashSet::new();
+        let mut under = Vec::new();
+        for found in self.find(path)? {
+            if all {
+                self.cascade(found.id, 0, &mut opened, &mut under)?;
+            } else {
+                under.extend(self.below(Some(found.id))?.into_iter().map(|id| (0, id)));
+            }
+        }
+        Ok(under)
     }
 
     // A section is opened once, so a loop ends; after that it is only named.
@@ -217,16 +223,16 @@ impl Things {
         above: Id,
         depth: usize,
         opened: &mut HashSet<Id>,
-        values: &mut Vec<(usize, String)>,
+        under: &mut Vec<(usize, Id)>,
     ) -> Result<()> {
         if !opened.insert(above) {
             return Ok(());
         }
         for id in self.below(Some(above))? {
-            values.push((depth, self.as_typed(id)?));
+            under.push((depth, id));
             // A set is all on its line.
             if !self.thing(id)?.is_set() {
-                self.cascade(id, depth + 1, opened, values)?;
+                self.cascade(id, depth + 1, opened, under)?;
             }
         }
         Ok(())
