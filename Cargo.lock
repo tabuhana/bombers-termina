@@ -919,6 +919,7 @@ dependencies = [
  "clap_complete",
  "dirs",
  "jiff",
+ "serde_json",
  "tempfile",
  "termina-core",
  "terminal_size",

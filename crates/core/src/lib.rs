@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod data;
 mod date;
 mod db;
 mod delete;
@@ -32,6 +33,7 @@ mod watch;
 #[cfg(test)]
 mod work;
 
+pub use data::{Data, Row, Said};
 pub use db::Things;
 pub use delete::Deleted;
 pub use editing::Edited;

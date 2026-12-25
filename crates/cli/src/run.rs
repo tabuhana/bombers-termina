@@ -5,8 +5,8 @@ use anyhow::Result;
 use jiff::tz::TimeZone;
 use termina_core::{Things, counted};
 
-use crate::args::{Command, Shell};
-use crate::{date, show};
+use crate::args::{As, Command, Shell};
+use crate::{data, date, show};
 
 const DAYS: usize = 7;
 
@@ -30,19 +30,7 @@ pub fn run(command: Command, things: &mut Things, env: &Env, out: &mut impl Writ
             show::top(out, env.width, &things.top()?, year)?;
         }
         Command::View { path } => show::trees(out, env.width, &things.view(&path)?, year)?,
-        Command::Get { path, all, numbers } => match numbers.math() {
-            Some(math) => {
-                let worked = things.work_out(&path, all, math)?;
-                writeln!(out, "{}", worked.value)?;
-                left_out(worked.left_out);
-            }
-            None if all => show::cascade(out, &things.get_all(&path)?)?,
-            None => {
-                for value in things.get_under(&path)? {
-                    writeln!(out, "{value}")?;
-                }
-            }
-        },
+        Command::Get { path, all, form } => get(things, env, out, &path, all, form.typed())?,
         Command::Search { words } => {
             let query = date::sought(&words, today);
             show::found(out, env.width, &things.search(&query)?, year)?;
@@ -65,16 +53,41 @@ pub fn run(command: Command, things: &mut Things, env: &Env, out: &mut impl Writ
     Ok(())
 }
 
-// Beside what is printed, so that a program reading the number gets only that.
-fn left_out(pieces: usize) {
-    if pieces > 0 {
-        let not = if pieces == 1 {
-            "isn't a number"
-        } else {
-            "aren't numbers"
-        };
-        eprintln!("Left out {} that {not}", counted(pieces));
+// What is left out is told beside what is printed, so that a program reading that
+// gets only the data.
+fn get(
+    things: &Things,
+    env: &Env,
+    out: &mut impl Write,
+    path: &[String],
+    all: bool,
+    form: Option<As>,
+) -> Result<()> {
+    let rows = || things.data(path, all, |at| show::day(at, &env.zone));
+    match form {
+        Some(As::Number(math)) => {
+            let worked = things.work_out(path, all, math)?;
+            writeln!(out, "{}", worked.value)?;
+            match worked.left_out {
+                0 => {}
+                1 => eprintln!("Left out 1 piece that isn't a number"),
+                pieces => eprintln!("Left out {} that aren't numbers", counted(pieces)),
+            }
+        }
+        Some(As::Json) => data::json(out, &rows()?)?,
+        Some(As::Csv) => match data::csv(out, &rows()?)? {
+            0 => {}
+            1 => eprintln!("Left out 1 section"),
+            sections => eprintln!("Left out {sections} sections"),
+        },
+        None if all => show::cascade(out, &things.get_all(path)?)?,
+        None => {
+            for value in things.get_under(path)? {
+                writeln!(out, "{value}")?;
+            }
+        }
     }
+    Ok(())
 }
 
 fn timeline(

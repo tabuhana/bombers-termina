@@ -481,7 +481,9 @@ impl Messy {
             seen.extend(printed);
             things.get_under(&path).unwrap();
             // A view prints what is shared once, this in each of its places.
-            assert!(things.get_all(&path).unwrap().len() >= shown);
+            let all = things.get_all(&path).unwrap().len();
+            assert!(all >= shown);
+            assert_eq!(things.data(&path, true, day).unwrap().len(), all);
             for math in [Math::Sum, Math::Avg, Math::Min, Math::Max] {
                 match things.work_out(&path, true, math) {
                     Ok(_) | Err(Error::NoNumbers(_)) => {}

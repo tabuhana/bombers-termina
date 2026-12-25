@@ -17,6 +17,8 @@ const HELP: &str = "\
   tatl get <PATH>                  Just the text in it
   tatl get <PATH> --all            And all that is under it
   tatl get <PATH> --sum            Add up its numbers; also --avg, --min, --max
+  tatl get <PATH> --json           As JSON, for other programs
+  tatl get <PATH> --csv            As CSV, for a spreadsheet
   tatl search <WORDS>              Find something by its words
   tatl timeline [PATH]             What you wrote, newest first
   tatl edit <PATH> <ID> <VALUE>    Reword something
@@ -65,7 +67,7 @@ pub enum Command {
         path: Vec<String>,
     },
     /// Just the text in a section
-    #[command(override_usage = "tatl get <PATH> [--all] [--sum|--avg|--min|--max]")]
+    #[command(override_usage = "tatl get <PATH> [--all] [--sum|--avg|--min|--max|--json|--csv]")]
     Get {
         #[arg(required = true, hide = true)]
         path: Vec<String>,
@@ -73,7 +75,7 @@ pub enum Command {
         #[arg(long)]
         all: bool,
         #[command(flatten)]
-        numbers: Numbers,
+        form: Form,
     },
     /// Find something by its words, and see where it is
     #[command(override_usage = "tatl search <WORDS>")]
@@ -128,7 +130,7 @@ pub enum Command {
 
 #[derive(clap::Args)]
 #[group(multiple = false)]
-pub struct Numbers {
+pub struct Form {
     /// Its numbers added up
     #[arg(long)]
     sum: bool,
@@ -141,18 +143,34 @@ pub struct Numbers {
     /// The highest of its numbers
     #[arg(long)]
     max: bool,
+    /// As JSON, for other programs
+    #[arg(long)]
+    json: bool,
+    /// As CSV, for a spreadsheet: a column for each detail
+    #[arg(long)]
+    csv: bool,
 }
 
-impl Numbers {
-    pub fn math(&self) -> Option<Math> {
+/// What `get` gives instead of plain text.
+#[derive(Clone, Copy)]
+pub enum As {
+    Number(Math),
+    Json,
+    Csv,
+}
+
+impl Form {
+    pub fn typed(&self) -> Option<As> {
         [
-            (self.sum, Math::Sum),
-            (self.avg, Math::Avg),
-            (self.min, Math::Min),
-            (self.max, Math::Max),
+            (self.sum, As::Number(Math::Sum)),
+            (self.avg, As::Number(Math::Avg)),
+            (self.min, As::Number(Math::Min)),
+            (self.max, As::Number(Math::Max)),
+            (self.json, As::Json),
+            (self.csv, As::Csv),
         ]
         .into_iter()
-        .find_map(|(typed, math)| typed.then_some(math))
+        .find_map(|(typed, form)| typed.then_some(form))
     }
 }
 

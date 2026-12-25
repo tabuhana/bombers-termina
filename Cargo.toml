@@ -17,6 +17,7 @@ jiff = "0.2"
 notify = "9"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled", "cache"] }
 rust_decimal = { version = "1", default-features = false, features = ["std"] }
+serde_json = "1"
 tempfile = "3"
 terminal_size = "0.4"
 textwrap = { version = "0.16", default-features = false, features = ["unicode-width"] }

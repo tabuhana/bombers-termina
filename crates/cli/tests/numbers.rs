@@ -1,9 +1,9 @@
-//! That the real `tatl` prints a number alone, and says beside it what it left out.
+//! That the real `tatl` prints data alone, and says beside it what it left out.
 
 use std::process::{Command, Output};
 
 #[test]
-fn what_is_left_out_is_told_apart_from_the_number() {
+fn what_is_left_out_is_told_apart_from_the_data() {
     let dir = tempfile::tempdir().unwrap();
     let tatl = |words: &[&str]| -> Output {
         let out = Command::new(env!("CARGO_BIN_EXE_tatl"))
@@ -34,4 +34,8 @@ fn what_is_left_out_is_told_apart_from_the_number() {
             "Left out 1 piece that isn't a number\n".into()
         )
     );
+
+    tatl(&["log", "calm", "why", "rain"]);
+    let (table, beside) = said(&tatl(&["get", "log", "--csv"]));
+    assert_eq!((&*table, &*beside), ("date,text\n", "Left out 1 section\n"));
 }

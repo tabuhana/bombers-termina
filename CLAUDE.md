@@ -37,6 +37,7 @@ crates/core/src/      the library. Never prints, reads keys or touches the netwo
   path.rs             finding a path and climbing
   view.rs             the ladder, the top, get
   numbers.rs          adding up what get finds
+  data.rs             what get finds, for other programs
   timeline.rs         what was written, by the day it happened
   search.rs           words, forgiving typos
   messy.rs            tests: long runs of commands picked by chance, all undone and redone
@@ -49,13 +50,14 @@ crates/cli/src/       the `tatl` program over core
   date.rs             `@dec12`, written out before core sees it
   run.rs              what each command does
   show.rs             how things print
+  data.rs             JSON and CSV
   complete.rs         what Tab offers (clap_complete's dynamic engine)
   file.rs             where the file lives, and opening it
   tests.rs, tests/    the commands, run against memory and disk
 crates/cli/tests/
   together.rs         several programs with one file, the real `tatl` among them
   mishaps.rs          the real `tatl` killed while it saves, and with a damaged file
-  numbers.rs          that a number is printed alone, and what was left out beside it
+  numbers.rs          that data is printed alone, and what was left out beside it
 ```
 
 ## The data
@@ -114,6 +116,7 @@ tatl weight 80.2 @dec12                        the same, short for this year; al
 tatl view [path]
 tatl get <path> [--all]                        just the data; all levels with --all
 tatl get <path> --sum                          one number from it; also --avg, --min, --max
+tatl get <path> --json                         also --csv; both can go with --all
 tatl search <words>
 tatl timeline [path] [--all]                   the latest 7 days unless --all
 tatl delete <path> <id>                        one piece
@@ -158,6 +161,9 @@ tatl -h/--help, -v/--version
 - Numbers are plain text, read as exact decimals only when added up. Only a piece or a
   detail that is all number counts, once however many places it hangs in; how many
   were left out goes to stderr.
+- `--json` keeps the levels. `--csv` is one table with a column for each detail: it leaves
+  out sections, saying how many on stderr, and has a thing in two places once. Both give
+  values as typed, and always a day: the date, or the day it was written.
 - Anything that walks up or down stops at a thing it is already inside.
 - Tab offers what holds things under the path so far, and everything at the top.
 

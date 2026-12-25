@@ -80,7 +80,7 @@ fn first_rep(things: &Things) -> Result<String> {
 }
 
 // In this order, each on what the ones before left.
-const COMMANDS: [(&str, Command); 17] = [
+const COMMANDS: [(&str, Command); 18] = [
     ("a write", |things| {
         let words = owned(&["gym", "monday", "bench", "reps", "16"]);
         things.write(&words, now()).map(drop)
@@ -116,6 +116,9 @@ const COMMANDS: [(&str, Command); 17] = [
     }),
     ("a get of all of it", |things| {
         things.get_all(&owned(&["gym"])).map(drop)
+    }),
+    ("a get for a program", |things| {
+        things.data(&owned(&["gym"]), true, day).map(drop)
     }),
     ("a sum", |things| {
         let path = owned(&["gym", "reps"]);

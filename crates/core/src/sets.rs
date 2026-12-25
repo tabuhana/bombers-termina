@@ -142,7 +142,7 @@ impl Things {
     }
 
     // Each name and value of a set, names in the order first typed.
-    fn details(&self, set: Id) -> Result<Vec<(String, String)>> {
+    pub(crate) fn details(&self, set: Id) -> Result<Vec<(String, String)>> {
         let mut details = Vec::new();
         for name in self.below(Some(set))? {
             let called = self.value(name)?;
