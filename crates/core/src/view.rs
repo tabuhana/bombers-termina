@@ -203,15 +203,20 @@ impl Things {
         })
     }
 
-    // What is under each match and how deep, in every place it hangs.
+    // What is under each match and how deep, in every place it hangs. `get` doesn't
+    // say where a value is from, so a section the whole path names is the only match.
     pub(crate) fn reached(&self, path: &[String], all: bool) -> Result<Vec<(usize, Id)>> {
+        let matches = match self.section_at(path)? {
+            Some((id, _)) => vec![id],
+            None => self.find(path)?.into_iter().map(|found| found.id).collect(),
+        };
         let mut opened = HashSet::new();
         let mut under = Vec::new();
-        for found in self.find(path)? {
+        for id in matches {
             if all {
-                self.cascade(found.id, 0, &mut opened, &mut under)?;
+                self.cascade(id, 0, &mut opened, &mut under)?;
             } else {
-                under.extend(self.below(Some(found.id))?.into_iter().map(|id| (0, id)));
+                under.extend(self.below(Some(id))?.into_iter().map(|id| (0, id)));
             }
         }
         Ok(under)

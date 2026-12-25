@@ -469,8 +469,10 @@ impl Messy {
             let mut printed = HashSet::new();
             let mut shown = 0;
             for tree in things.view(&path).unwrap() {
+                // Get leaves out the matches further down.
+                let whole = tree.path.len() == 1;
                 for line in tree.under {
-                    shown += usize::from(matches!(line, Line::Thing { .. }));
+                    shown += usize::from(whole && matches!(line, Line::Thing { .. }));
                     if let Line::Thing { id: Some(id), .. } = line {
                         assert!(printed.insert(id.clone()), "{id} is printed twice");
                     }

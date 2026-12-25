@@ -80,6 +80,35 @@ fn text_is_left_out_and_text_alone_is_refused() {
 }
 
 #[test]
+fn a_whole_path_is_the_only_match() {
+    let mut session = Session::new();
+    session.write(&[
+        &["weight", "81.4"],
+        &["weight", "80.2"],
+        &["workout", "bench", "reps=12", "weight=60"],
+        &["workout", "squat", "reps=8", "weight=90"],
+    ]);
+
+    assert_eq!(session.say(&["get", "weight"]), "81.4\n80.2\n");
+    assert_eq!(session.say(&["get", "weight", "--min"]), "80.2\n");
+    // No whole path, so steps may be left out.
+    assert_eq!(session.say(&["get", "workout", "weight"]), "60\n90\n");
+    assert_eq!(
+        session.say(&["get", "workout", "squat", "weight", "--max"]),
+        "90\n"
+    );
+    assert_eq!(session.say(&["get", "reps", "--sum"]), "20\n");
+}
+
+#[test]
+fn a_piece_of_the_name_is_no_place_to_look_in() {
+    let mut session = Session::new();
+    session.write(&[&["weight"], &["workout", "bench", "weight=60"]]);
+
+    assert_eq!(session.say(&["get", "weight"]), "60\n");
+}
+
+#[test]
 fn one_flag_at_a_time() {
     assert_eq!(
         stopped(&["bnb", "get", "log", "--sum", "--avg"]),

@@ -153,7 +153,8 @@ bnb -h/--help, -v/--version
   command hangs a section in a second place.
 - `view` puts what also hangs elsewhere at the bottom of its section, under
   `linked: <where>` (his layout), and prints no thing twice. No "also in" text.
-- Reading a path may leave out any step; the last word is the thing.
+- Reading a path may leave out any step; the last word is the thing. But `get` doesn't say
+  where a value is from, so there a section the whole path names is the only match.
 - Numbers are plain text, read as exact decimals only when added up. Only a piece or a
   detail that is all number counts, once however many places it hangs in; how many
   were left out goes to stderr.

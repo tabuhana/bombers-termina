@@ -487,7 +487,7 @@ fn a_loop_is_not_opened_again() {
     );
     // Climbing never goes back into the thing it started from.
     assert_eq!(
-        session.say(&["get", "programming", "video editing", "programming"]),
+        session.say(&["view", "programming", "video editing", "programming"]),
         "error: nothing at programming > video editing > programming\n"
     );
     assert_eq!(
