@@ -7,7 +7,7 @@ use crate::delete::Target;
 use crate::names::key;
 use crate::things::Place;
 use crate::undo::Done;
-use crate::{Did, Error, Id, Link, Result, Things, Tie};
+use crate::{Did, Error, Id, Link, Result, Thing, Things, Tie};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Moved {
@@ -41,13 +41,11 @@ impl Things {
         let Target { link, .. } = self.target(what, false)?;
         let thing = link.below;
         let value = self.text(thing)?;
-        let moved = self.thing(thing)?;
 
         let mut new = Vec::new();
-        let Place { above, route, path } = if to.len() == 1 && to[0] == "top" {
+        let Place { above, path, .. } = if to.len() == 1 && to[0] == "top" {
             Place {
                 above: None,
-                route: Vec::new(),
                 path: Vec::new(),
             }
         } else if to.iter().any(|word| word.trim().is_empty()) {
@@ -58,40 +56,11 @@ impl Things {
         if above == link.above {
             return Err(Error::There(value));
         }
-        let tree: HashSet<Id> = self.tree(thing)?.into_iter().collect();
-        if route.iter().any(|step| tree.contains(step)) {
-            return Err(Error::Inside(value));
-        }
-
-        let mut result = thing;
-        let mut joined = None;
-        if self.above(thing)?.contains(&above) {
-            self.remove_link(link, at)?;
-        } else {
-            // Sets have no name.
-            let same = match moved.is_set() {
-                true => None,
-                false => self.namesake(thing, above, &key(&moved.value))?,
-            };
-            match same {
-                Some(other) if self.joins(thing, other, above, &value)? => {
-                    self.remove_link(link, at)?;
-                    result = self.join(thing, other, at)?;
-                    joined = Some(self.value(result)?);
-                }
-                _ => {
-                    let order = self.new_id(at)?;
-                    self.change_link(
-                        Link {
-                            above,
-                            order,
-                            ..link
-                        },
-                        at,
-                    )?;
-                }
-            }
-        }
+        let result = self.rehang(link, above, at)?;
+        let joined = match result == thing {
+            true => None,
+            false => Some(self.value(result)?),
+        };
         let moved = Moved {
             path,
             id: self.shown(result)?,
@@ -101,6 +70,43 @@ impl Things {
             new: new.into_iter().map(|(_, name)| name).collect(),
         };
         Ok((moved, Done::of(Did::Move, thing)))
+    }
+
+    // Takes a thing from the place a link holds it in to the end of another. Gives
+    // what it is now, which is another when it became one with a section there.
+    pub(crate) fn rehang(&mut self, link: Link, above: Option<Id>, at: SystemTime) -> Result<Id> {
+        let thing = link.below;
+        if let Some(above) = above
+            && self.tree(thing)?.contains(&above)
+        {
+            return Err(Error::Inside(self.text(thing)?));
+        }
+        if self.above(thing)?.contains(&above) {
+            self.remove_link(link, at)?;
+            return Ok(thing);
+        }
+        let Thing { value, .. } = self.thing(thing)?;
+        // A set and a drawing have no name to share.
+        let same = match value.is_empty() {
+            true => None,
+            false => self.namesake(thing, above, &key(&value))?,
+        };
+        match same {
+            Some(other) if self.joins(thing, other, above, &value)? => {
+                self.remove_link(link, at)?;
+                self.join(thing, other, at)
+            }
+            _ => {
+                let order = self.new_id(at)?;
+                let moved = Link {
+                    above,
+                    order,
+                    ..link
+                };
+                self.change_link(moved, at)?;
+                Ok(thing)
+            }
+        }
     }
 
     // What else in a place has a thing's name. The top has one thing per name,

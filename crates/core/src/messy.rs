@@ -13,7 +13,9 @@ use jiff::tz::TimeZone;
 
 use crate::names::{key, words};
 use crate::testing::saved;
-use crate::{Error, Id, Line, Link, Math, Things, Version, What};
+use crate::{
+    Error, Id, Line, Link, Math, Order, Result, Said, Spot, Things, Turn, Undated, Version, What,
+};
 
 // Few enough that names meet all the time.
 const NAMES: [&str; 9] = [
@@ -38,6 +40,77 @@ enum Command {
     Delete(Vec<String>, bool),
     Undo,
     Redo,
+    /// What a program does; with true it goes on after a refusal.
+    Turn(Vec<Act>, bool),
+}
+
+#[derive(Debug)]
+enum Act {
+    Add(Spot, Said, Option<Date>),
+    Draw(Spot, u8),
+    Redraw(Id, u8),
+    Say(Id, Said),
+    Day(Id, Option<Date>),
+    Delete(Id),
+    TakeOut(Id, Option<Id>),
+    Section(String, String),
+    NewSection(Spot, String),
+    Rename(Id, String),
+    Place(Id, Option<Id>, Spot),
+    Tie(Id, Id),
+    /// What is added after it was written so many days before.
+    Written(u64),
+    Stays,
+}
+
+impl Act {
+    fn run(&self, turn: &mut Turn) -> Result<()> {
+        match self {
+            Act::Add(spot, said, date) => turn.add(*spot, said, *date).map(drop),
+            Act::Draw(spot, bytes) => turn.add_drawing(*spot, &[*bytes]).map(drop),
+            Act::Redraw(id, bytes) => turn.redraw(*id, &[*bytes]),
+            Act::Say(id, said) => turn.say(*id, said),
+            Act::Day(id, date) => turn.set_date(*id, *date),
+            Act::Delete(id) => turn.delete(*id),
+            Act::TakeOut(id, above) => turn.take_out(*id, *above),
+            Act::Section(one, other) => turn.section(&[one, other]).map(drop),
+            Act::NewSection(spot, name) => turn.new_section(*spot, name).map(drop),
+            Act::Rename(id, name) => turn.rename(*id, name).map(drop),
+            Act::Place(id, from, to) => turn.place(*id, *from, *to).map(drop),
+            Act::Tie(one, other) => turn.link(*one, *other),
+            Act::Written(days) => {
+                let first = UNIX_EPOCH + Duration::from_secs(1_798_000_000);
+                turn.written(Some(first - Duration::from_secs(days * 86_400)));
+                Ok(())
+            }
+            Act::Stays => {
+                turn.stays();
+                Ok(())
+            }
+        }
+    }
+}
+
+impl Act {
+    // What it can make a section of, which can then become one with another.
+    fn opens(&self) -> [Option<Id>; 2] {
+        match self {
+            Act::Add(spot, ..)
+            | Act::Draw(spot, _)
+            | Act::NewSection(spot, _)
+            | Act::Place(_, _, spot) => [spot.above, None],
+            Act::Tie(one, other) => [Some(*one), Some(*other)],
+            _ => [None, None],
+        }
+    }
+}
+
+// Nothing was refused; something went wrong.
+fn is_broken(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Disk(_) | Error::Damaged | Error::Busy | Error::Ids(_) | Error::Dropped
+    )
 }
 
 // SplitMix64.
@@ -67,6 +140,8 @@ struct Messy {
     things: Things,
     dice: Dice,
     now: SystemTime,
+    /// Every row as it was where undo goes no further.
+    start: Vec<String>,
     /// Every row as it was before each command that undo can take back.
     done: Vec<Vec<String>>,
     /// And before each undo that redo can take back.
@@ -83,6 +158,7 @@ impl Messy {
             things: Things::in_memory().unwrap(),
             dice: Dice(seed),
             now: UNIX_EPOCH + Duration::from_secs(1_798_000_000),
+            start: Vec::new(),
             done: Vec::new(),
             undone: Vec::new(),
             told: BTreeMap::new(),
@@ -169,8 +245,92 @@ impl Messy {
         Some(self.joined(one, other))
     }
 
+    fn any(&mut self) -> Option<Id> {
+        self.one_of("SELECT id FROM things ORDER BY id")
+    }
+
+    // A place to put something, most often a section, beside something there.
+    fn spot(&mut self) -> Spot {
+        let sections = "SELECT id FROM things WHERE NOT written ORDER BY id";
+        let above = match self.dice.roll(6) {
+            0 => None,
+            1 => self.any(),
+            _ => self.one_of(sections),
+        };
+        let there = self.things.below(above).unwrap();
+        let beside = match there.is_empty() {
+            true => None,
+            false => Some(there[self.dice.roll(there.len())]),
+        };
+        let order = match (self.dice.roll(4), beside) {
+            (0, _) => Order::First,
+            (1, Some(id)) => Order::Before(id),
+            (2, Some(id)) => Order::After(id),
+            _ => Order::Last,
+        };
+        Spot { above, order }
+    }
+
+    fn said(&mut self) -> Said {
+        if self.dice.one_in(3) {
+            let mut details = Vec::new();
+            for name in ["reps", "weight", "tag"] {
+                let values = (0..self.dice.roll(3))
+                    .map(|_| self.dice.pick(&NAMES))
+                    .collect();
+                details.push((name.to_string(), values));
+            }
+            // With all of them empty it is refused.
+            details.retain(|(_, values): &(String, Vec<String>)| !values.is_empty());
+            let first = self.dice.roll(details.len().max(1));
+            details.rotate_left(first);
+            return Said::Details(details);
+        }
+        match self.dice.one_in(3) {
+            true => Said::Text(self.dice.pick(&["x=5", "+", "date=2026-12-12", "a\nb"])),
+            false => Said::Text(self.dice.pick(&NAMES)),
+        }
+    }
+
+    fn day(&mut self) -> Option<Date> {
+        let days = ["2025-02-28", "2026-12-01", "2027-01-01"];
+        (!self.dice.one_in(3)).then(|| self.dice.pick(&days).parse().unwrap())
+    }
+
+    fn act(&mut self) -> Option<Act> {
+        let id = self.any()?;
+        let above = self.things.above(id).unwrap();
+        let above = above[self.dice.roll(above.len())];
+        let bytes = self.dice.roll(3) as u8;
+        Some(match self.dice.roll(19) {
+            0..=2 => Act::Add(self.spot(), self.said(), self.day()),
+            3 => Act::Draw(self.spot(), bytes),
+            4 => {
+                let drawn = "SELECT id FROM things WHERE drawing IS NOT NULL ORDER BY id";
+                Act::Redraw(self.one_of(drawn).unwrap_or(id), bytes)
+            }
+            5 | 6 => Act::Say(id, self.said()),
+            7 => Act::Day(id, self.day()),
+            8 => Act::Delete(id),
+            9 => Act::TakeOut(id, above),
+            10 => Act::Section(self.dice.pick(&NAMES), self.dice.pick(&NAMES)),
+            11 => Act::NewSection(self.spot(), self.dice.pick(&NAMES)),
+            12 => Act::Rename(id, self.dice.pick(&NAMES)),
+            18 => Act::Tie(id, self.any()?),
+            13 if self.dice.one_in(6) => Act::Stays,
+            13 => Act::Written(self.dice.roll(1000) as u64),
+            _ => Act::Place(id, above, self.spot()),
+        })
+    }
+
     fn command(&mut self) -> Command {
-        match self.dice.roll(27) {
+        match self.dice.roll(35) {
+            27.. => {
+                let acts = (0..1 + self.dice.roll(3))
+                    .filter_map(|_| self.act())
+                    .collect();
+                Command::Turn(acts, self.dice.one_in(3))
+            }
             0..=5 => {
                 let mut words = self.place();
                 words.push(self.dice.pick(&NAMES));
@@ -259,6 +419,9 @@ impl Messy {
         let was = self.told.clone();
         let mut pieces = self.all();
         pieces.retain(|&id| self.things.is_piece(id).unwrap());
+        if let Command::Turn(acts, _) = &command {
+            pieces.retain(|&id| !acts.iter().any(|act| act.opens().contains(&Some(id))));
+        }
         let done = match &command {
             Command::Undo => return self.undo(before),
             Command::Redo => return self.redo(before),
@@ -268,28 +431,39 @@ impl Messy {
             Command::Delete(words, recursive) => {
                 self.things.delete(words, *recursive, at).map(|_| ())
             }
+            Command::Turn(acts, go_on) => self.things.change(at, |turn| {
+                for act in acts {
+                    match act.run(turn) {
+                        Err(error) if *go_on && !is_broken(&error) => {}
+                        done => done?,
+                    }
+                }
+                Ok(())
+            }),
         };
         if let Err(error) = &done {
             self.log.push_str(&format!("  {error}\n"));
-            assert!(
-                !matches!(
-                    error,
-                    Error::Disk(_) | Error::Damaged | Error::Busy | Error::Ids(_)
-                ),
-                "{error}"
-            );
+            assert!(!is_broken(error), "{error}");
         }
         let changed = self.things.last_change().unwrap() > last;
         assert!(done.is_ok() || !changed, "a refused command left changes");
-        if changed {
+        let stays = matches!(&command, Command::Turn(acts, _)
+            if acts.iter().any(|act| matches!(act, Act::Stays)));
+        if changed && stays {
+            self.start = saved(&self.things);
+            self.done.clear();
+            self.undone.clear();
+        } else if changed {
             self.done.push(before);
             self.undone.clear();
         } else {
             assert!(saved(&self.things) == before, "a change went unrecorded");
         }
         self.look_over();
+        let deletes = |act: &Act| matches!(act, Act::Delete(_) | Act::TakeOut(..));
         match command {
             Command::Delete(..) => self.took_only_what_it_should(&was),
+            Command::Turn(acts, _) if acts.iter().any(deletes) => {}
             _ => assert!(
                 pieces.iter().all(|piece| self.told.contains_key(piece)),
                 "a piece is gone, and nothing was deleted"
@@ -392,14 +566,14 @@ impl Messy {
                     things.named(link.above, &name).unwrap().contains(&id),
                     "not found by its name: {name}"
                 );
-                if link.above.is_none() && !thing.is_set() {
+                if link.above.is_none() && thing.is_named() {
                     let named = things.named(None, &name).unwrap();
                     assert_eq!(named, [id], "twice at the top: {name}");
                 }
                 there.insert(link.id, Version::Link(link));
             }
             for tie in things.ties_of(id).unwrap() {
-                assert!(!thing.is_set(), "a set is linked");
+                assert!(thing.is_named(), "a set or a drawing is linked");
                 there.insert(tie.id, Version::Tie(tie));
             }
             there.insert(id, Version::Thing(thing));
@@ -462,7 +636,7 @@ impl Messy {
         let mut seen = HashSet::new();
         for id in things.below(None).unwrap() {
             let thing = things.thing(id).unwrap();
-            if thing.is_set() {
+            if !thing.is_named() {
                 continue;
             }
             let path = [thing.value];
@@ -505,8 +679,16 @@ impl Messy {
             if things.above(id).unwrap().iter().any(Option::is_some) {
                 assert!(seen.contains(&shown), "{shown} is in no view");
             }
+            let found = things.look(id).unwrap().unwrap();
+            assert_eq!(found.id, id);
+            if thing.is_named() {
+                let having = things.containing(&thing.value).unwrap();
+                assert!(having.contains(&found), "{} is not found", thing.value);
+            }
             let text = things.text(id).unwrap();
-            if !words(&text).is_empty() {
+            if thing.drawing.is_some() {
+                assert_eq!(things.drawing(id).unwrap().len(), 1);
+            } else if !words(&text).is_empty() {
                 let found = things.search(&text).unwrap();
                 assert!(
                     found.iter().any(|entry| entry.id.as_ref() == Some(&shown)),
@@ -516,6 +698,16 @@ impl Messy {
         }
         let timeline = things.timeline(&[], day, |_| true).unwrap();
         assert_eq!(timeline.entries.len(), written);
+        let ever = Date::MIN..=Date::MAX;
+        let dated = things.between(None, ever, Undated::DayWritten(&day));
+        assert_eq!(dated.unwrap().len(), written);
+
+        let mut sections = self.all();
+        sections.retain(|&id| things.whole(id).unwrap() == id && !things.is_piece(id).unwrap());
+        sections.sort();
+        let found = things.sections().unwrap();
+        assert!(found.iter().map(|section| section.id).eq(sections));
+        things.under(None, true).unwrap();
     }
 }
 
@@ -537,7 +729,6 @@ fn day(at: SystemTime) -> Date {
 
 fn run(seed: u64, steps: usize) {
     let mut messy = Messy::new(seed);
-    let empty = saved(&messy.things);
     for step in 0..steps {
         messy.step();
         if step % 20 == 0 {
@@ -553,7 +744,7 @@ fn run(seed: u64, steps: usize) {
         let before = saved(&messy.things);
         messy.undo(before);
     }
-    assert!(saved(&messy.things) == empty);
+    assert!(saved(&messy.things) == messy.start);
     assert!(messy.things.undo(messy.now).unwrap().is_none());
     for _ in 0..commands {
         let before = saved(&messy.things);

@@ -112,7 +112,7 @@ impl Things {
         }
         for (places, things) in shared {
             let places = match things.first() {
-                Some(&first) => self.places(first, Some(above))?,
+                Some(&first) => self.places_but(first, Some(above))?,
                 None => vec![self.path_of(places[0])?],
             };
             lines.push(Line::Linked { depth, places });
@@ -177,7 +177,7 @@ impl Things {
 
     pub(crate) fn as_shown(&self, id: Id) -> Result<Shown> {
         Ok(Shown {
-            paths: self.places(id, None)?,
+            paths: self.places_but(id, None)?,
             id: self.shown(id)?,
             value: self.text(id)?,
             date: self.thing(id)?.date,
@@ -223,7 +223,7 @@ impl Things {
     }
 
     // A section is opened once, so a loop ends; after that it is only named.
-    fn cascade(
+    pub(crate) fn cascade(
         &self,
         above: Id,
         depth: usize,

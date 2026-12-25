@@ -11,7 +11,7 @@ use jiff::tz::TimeZone;
 
 use crate::ids::short_id;
 use crate::testing::owned;
-use crate::{Error, Math, Result, Things};
+use crate::{Error, Math, Order, Result, Said, Spot, Things, Undated};
 
 const SMALL: u64 = 400;
 const BIG: u64 = 10 * SMALL;
@@ -80,7 +80,7 @@ fn first_rep(things: &Things) -> Result<String> {
 }
 
 // In this order, each on what the ones before left.
-const COMMANDS: [(&str, Command); 18] = [
+const COMMANDS: [(&str, Command); 23] = [
     ("a write", |things| {
         let words = owned(&["gym", "monday", "bench", "reps", "16"]);
         things.write(&words, now()).map(drop)
@@ -130,6 +130,42 @@ const COMMANDS: [(&str, Command); 18] = [
         let week = things.timeline(&[], day, |day| day >= first)?;
         assert!(week.older && week.entries.len() > 5);
         Ok(())
+    }),
+    ("the days between two", |things| {
+        let days = "2026-12-01".parse().unwrap()..="2026-12-31".parse().unwrap();
+        let gym = things.section_id(&["gym"])?;
+        let found = things.between(gym, days, Undated::DayWritten(&day))?;
+        assert!(found.len() > 2);
+        Ok(())
+    }),
+    ("exact characters", |things| {
+        assert_eq!(things.containing(" pantheon")?.len(), 1);
+        assert_eq!(things.containing("the pantheon")?.len(), 1);
+        Ok(())
+    }),
+    ("a program's turn", |things| {
+        things.change(now(), |turn| {
+            let above = Some(turn.section(&["gym", "monday"])?);
+            let order = Order::Last;
+            let said = Said::Text("stretch".to_string());
+            let id = turn.add(Spot { above, order }, &said, None)?;
+            turn.say(id, &Said::Text("stretch more".to_string()))?;
+            let order = Order::First;
+            turn.place(id, above, Spot { above, order }).map(drop)
+        })
+    }),
+    ("a drawing", |things| {
+        things.change(now(), |turn| {
+            let above = Some(turn.section(&["gym"])?);
+            let order = Order::Last;
+            let id = turn.add_drawing(Spot { above, order }, &[7; 5000])?;
+            turn.redraw(id, &[7; 6000])?;
+            turn.drawing(id).map(drop)
+        })
+    }),
+    ("a program's delete", |things| {
+        let id = things.section_id(&["gym", "monday"])?.ok_or(Error::Gone)?;
+        things.change(now(), |turn| turn.delete(id))
     }),
     ("a delete", |things| {
         things.delete(&owned(&["gym"]), true, now()).map(drop)

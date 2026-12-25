@@ -2,6 +2,7 @@ use clap::error::ErrorKind;
 use serde_json::{Value, json};
 
 use super::{Session, looped, stopped};
+use termina_core::{Order, Spot};
 
 fn spending() -> (Session, Vec<String>) {
     let mut session = Session::new();
@@ -135,6 +136,28 @@ fn csv_leaves_out_sections_and_has_what_is_shared_once() {
         "date,text\n2026-12-22,pasta\n2026-12-22,busy\n"
     );
     assert_eq!(session.say(&["get", "lunch", "--csv"]).lines().count(), 2);
+}
+
+#[test]
+fn a_drawing_has_only_its_size() {
+    let mut session = Session::new();
+    let now = session.env.now;
+    let drawn = session.things.change(now, |turn| {
+        let spot = Spot {
+            above: Some(turn.section(&["trip"])?),
+            order: Order::Last,
+        };
+        turn.add_drawing(spot, b"lines")
+    });
+    drawn.unwrap();
+
+    let drawing = &read(&session.say(&["get", "trip", "--json"]))[0];
+    assert_eq!(drawing["drawing"], 5);
+    assert_eq!(
+        session.say(&["get", "trip", "--csv"]),
+        "date,text\n2026-12-22,a drawing\n"
+    );
+    assert_eq!(session.say(&["get", "trip"]), "a drawing\n");
 }
 
 #[test]

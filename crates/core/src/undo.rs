@@ -30,8 +30,9 @@ impl Done {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Step {
     pub did: Did,
-    /// As it is now; as it was, when the step takes it away.
-    pub thing: Shown,
+    /// As it is now; as it was, when the step takes it away. Of several changes,
+    /// the first thing; None when it was only there in between.
+    pub thing: Option<Shown>,
     /// It became one with another section, so it is gone too.
     pub joined: bool,
 }
@@ -105,6 +106,7 @@ impl Things {
             (Did::Undo, Did::Write) | (Did::Redo, Did::Delete | Did::Move | Did::Edit) => {
                 Some(self.as_shown(thing)?)
             }
+            (_, Did::Several) => self.shown_if_there(thing)?,
             _ => None,
         };
         for change in self.turn_backwards(turn)? {
@@ -112,9 +114,10 @@ impl Things {
         }
         // Only a move or an edit that joins takes its thing away.
         let joined = matches!(command.did, Did::Move | Did::Edit) && self.above(thing)?.is_empty();
+        let taken = joined || matches!(command.did, Did::Write | Did::Delete);
         let shown = match was {
-            Some(was) if joined || matches!(command.did, Did::Write | Did::Delete) => was,
-            _ => self.as_shown(thing)?,
+            Some(was) if taken => Some(was),
+            was => self.shown_if_there(thing)?.or(was),
         };
         let done = Done {
             did,
@@ -129,6 +132,13 @@ impl Things {
         Ok((step, done))
     }
 
+    fn shown_if_there(&self, id: Id) -> Result<Option<Shown>> {
+        match self.has(id)? {
+            true => Ok(Some(self.as_shown(id)?)),
+            false => Ok(None),
+        }
+    }
+
     // The newest command still done. An undo stands for itself and the turn it
     // took back; a redo for the command it did again.
     fn to_undo(&self) -> Result<Turn> {
@@ -136,6 +146,7 @@ impl Things {
         loop {
             let turn = self.turn_before(before)?.ok_or(Error::NothingToUndo)?;
             match (turn.did, turn.undoes) {
+                (Did::Stays, _) => return Err(Error::NothingToUndo),
                 (_, None) => return Ok(turn),
                 (Did::Redo, Some(undo)) => {
                     let command = self.turn(undo)?.undoes.ok_or(Error::NothingToUndo)?;
@@ -180,7 +191,9 @@ impl Things {
                     4 => Did::Undo,
                     5 => Did::Link,
                     6 => Did::Unlink,
-                    _ => Did::Redo,
+                    7 => Did::Redo,
+                    8 => Did::Several,
+                    _ => Did::Stays,
                 };
                 Ok(Turn {
                     number: row.get(0)?,

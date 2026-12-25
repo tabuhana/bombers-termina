@@ -88,21 +88,21 @@ impl Things {
         self.names_of(&self.up_from(vec![id])?)
     }
 
-    // What a route calls each step; a set has no name, so its id.
+    // What a route calls each step; what has no name goes by its id.
     pub(crate) fn names_of(&self, ids: &[Id]) -> Result<Vec<String>> {
         ids.iter()
             .map(|&id| {
                 let thing = self.thing(id)?;
-                Ok(match thing.is_set() {
-                    true => short_id(id),
-                    false => thing.value,
+                Ok(match thing.is_named() {
+                    true => thing.value,
+                    false => short_id(id),
                 })
             })
             .collect()
     }
 
     // The path of each place a thing hangs in, but for the top and `except`.
-    pub(crate) fn places(&self, id: Id, except: Option<Id>) -> Result<Vec<Vec<String>>> {
+    pub(crate) fn places_but(&self, id: Id, except: Option<Id>) -> Result<Vec<Vec<String>>> {
         let mut places = Vec::new();
         for above in self.above(id)?.into_iter().flatten() {
             if Some(above) != except {
@@ -140,7 +140,7 @@ impl Things {
         for id in self.below(above)? {
             if above.is_none() || self.holds(id)? {
                 let thing = self.thing(id)?;
-                if !thing.is_set() {
+                if thing.is_named() {
                     names.push(thing.value);
                 }
             }

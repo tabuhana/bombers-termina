@@ -26,9 +26,15 @@ pub enum Data {
         day: Date,
         said: Said,
     },
+    Drawing {
+        id: String,
+        day: Date,
+        bytes: usize,
+    },
 }
 
-#[derive(Debug, PartialEq, Eq)]
+/// What a piece says.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Said {
     Text(String),
     /// Each name of a set once, with its values.
@@ -63,21 +69,28 @@ impl Things {
         if whole == id && !self.is_piece(id)? {
             return Ok(Data::Section(self.value(id)?));
         }
-        let said = match self.thing(id)?.is_set() {
+        let date = self.thing(whole)?.date;
+        let day = date.unwrap_or_else(|| day_of(whole.datetime()));
+        let thing = self.thing(id)?;
+        if let Some(drawing) = thing.drawing {
+            return Ok(Data::Drawing {
+                id: short_id(whole),
+                day,
+                bytes: self.drawing_size(drawing)?,
+            });
+        }
+        let said = match thing.is_set() {
             true => Said::Details(self.by_name(id)?),
-            false => Said::Text(self.value(id)?),
+            false => Said::Text(thing.value),
         };
         Ok(Data::Piece {
             id: short_id(whole),
-            day: self
-                .thing(whole)?
-                .date
-                .unwrap_or_else(|| day_of(whole.datetime())),
+            day,
             said,
         })
     }
 
-    fn by_name(&self, set: Id) -> Result<Vec<(String, Vec<String>)>> {
+    pub(crate) fn by_name(&self, set: Id) -> Result<Vec<(String, Vec<String>)>> {
         let mut names: Vec<(String, Vec<String>)> = Vec::new();
         // The values of one name come one after the other.
         for (name, value) in self.details(set)? {

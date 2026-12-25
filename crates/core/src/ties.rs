@@ -139,7 +139,7 @@ impl Things {
     }
 
     // Whether a thing is anywhere under another, found by climbing.
-    fn is_inside(&self, inner: Id, outer: Id) -> Result<bool> {
+    pub(crate) fn is_inside(&self, inner: Id, outer: Id) -> Result<bool> {
         let mut open = vec![inner];
         let mut seen = HashSet::new();
         while let Some(id) = open.pop() {

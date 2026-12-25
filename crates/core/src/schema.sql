@@ -9,7 +9,8 @@ CREATE TABLE things (
     value TEXT NOT NULL,
     name TEXT NOT NULL,
     written INTEGER NOT NULL,
-    date TEXT
+    date TEXT,
+    drawing BLOB
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX things_named ON things (name);
 CREATE INDEX things_undated ON things (id) WHERE written AND date IS NULL;
@@ -45,6 +46,18 @@ CREATE TABLE words (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX words_of ON words (thing);
 
+-- hash is the SHA-256 of the bytes; parts is the hashes of its parts in order.
+-- Neither table ever loses a row, since the history names them.
+CREATE TABLE drawings (
+    hash BLOB PRIMARY KEY,
+    size INTEGER NOT NULL,
+    parts BLOB NOT NULL
+) STRICT;
+CREATE TABLE drawing_parts (
+    hash BLOB PRIMARY KEY,
+    bytes BLOB NOT NULL
+) STRICT;
+
 CREATE TABLE changes (
     number INTEGER PRIMARY KEY,
     turn INTEGER NOT NULL,
@@ -59,7 +72,8 @@ CREATE TABLE changes (
     place BLOB,
     one BLOB,
     other BLOB,
-    date TEXT
+    date TEXT,
+    drawing BLOB
 ) STRICT;
 CREATE INDEX changes_of ON changes (record);
 

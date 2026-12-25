@@ -10,7 +10,7 @@ use ulid::Generator;
 use crate::undo::Done;
 use crate::{Error, Id, Link, Result, Thing};
 
-const FORMAT: i64 = 4;
+const FORMAT: i64 = 5;
 // What format 2 added to a format 1 file.
 const TURNS: &str = "CREATE TABLE turns (
     number INTEGER PRIMARY KEY,
@@ -39,6 +39,20 @@ const DATES: &str = "
     CREATE INDEX things_undated ON things (id) WHERE written AND date IS NULL;
     CREATE INDEX things_dated ON things (date, id) WHERE date IS NOT NULL;
 ";
+// What format 5 added.
+const DRAWINGS: &str = "
+    ALTER TABLE things ADD COLUMN drawing BLOB;
+    ALTER TABLE changes ADD COLUMN drawing BLOB;
+    CREATE TABLE drawings (
+        hash BLOB PRIMARY KEY,
+        size INTEGER NOT NULL,
+        parts BLOB NOT NULL
+    ) STRICT;
+    CREATE TABLE drawing_parts (
+        hash BLOB PRIMARY KEY,
+        bytes BLOB NOT NULL
+    ) STRICT;
+";
 // How long a program waits for its turn to save.
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -49,6 +63,8 @@ pub struct Things {
     pub(crate) device: Id,
     /// The number the current turn's first change gets.
     pub(crate) turn: i64,
+    /// When what a program adds was written, if that wasn't now.
+    pub(crate) written: Option<SystemTime>,
 }
 
 impl Things {
@@ -64,7 +80,7 @@ impl Things {
     fn on(db: Connection) -> Result<Self> {
         db.busy_timeout(WAIT)?;
         // Room for every statement, so that none is prepared twice.
-        db.set_prepared_statement_cache_capacity(48);
+        db.set_prepared_statement_cache_capacity(64);
         // SQLite refuses some first steps at once, without waiting, when others are at them.
         let started = Instant::now();
         loop {
@@ -83,6 +99,7 @@ impl Things {
             ids: Generator::new(),
             device,
             turn: 0,
+            written: None,
         })
     }
 
@@ -104,8 +121,13 @@ impl Things {
         self.hold(|things| look(things))
     }
 
-    fn hold<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+    pub(crate) fn hold<T, E: From<Error>>(
+        &mut self,
+        work: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.db
+            .execute_batch("BEGIN IMMEDIATE")
+            .map_err(Error::from)?;
         let done = self.in_turn(work);
         if done.is_err() && !self.db.is_autocommit() {
             // The first error is the one to report.
@@ -114,15 +136,22 @@ impl Things {
         done
     }
 
-    fn in_turn<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+    fn in_turn<T, E: From<Error>>(
+        &mut self,
+        work: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
         self.turn = self.newest()? + 1;
         let done = work(self)?;
-        self.db.execute_batch("COMMIT")?;
+        self.db.execute_batch("COMMIT").map_err(Error::from)?;
         Ok(done)
     }
 
-    /// Reads that all see the same moment, whoever saves meanwhile.
+    /// Reads that all see the same moment, whoever saves meanwhile. In a turn they
+    /// do already.
     pub(crate) fn read<T>(&self, look: impl FnOnce() -> Result<T>) -> Result<T> {
+        if !self.db.is_autocommit() {
+            return look();
+        }
         let _moment = self.db.unchecked_transaction()?;
         look()
     }
@@ -139,16 +168,32 @@ impl Things {
         Ok(self.ids.generate_from_datetime(at)?)
     }
 
+    // A thing's id has the time it was written.
+    pub(crate) fn new_thing_id(&mut self, at: SystemTime) -> Result<Id> {
+        match self.written {
+            Some(written) => Ok(Id::from_datetime(written)),
+            None => self.new_id(at),
+        }
+    }
+
+    pub(crate) fn has(&self, id: Id) -> Result<bool> {
+        let mut statement = self
+            .db
+            .prepare_cached("SELECT 1 FROM things WHERE id = ?1")?;
+        Ok(statement.exists([id.to_bytes()])?)
+    }
+
     pub(crate) fn thing(&self, id: Id) -> Result<Thing> {
         let mut statement = self
             .db
-            .prepare_cached("SELECT value, written, date FROM things WHERE id = ?1")?;
+            .prepare_cached("SELECT value, written, date, drawing FROM things WHERE id = ?1")?;
         Ok(statement.query_row([id.to_bytes()], |row| {
             Ok(Thing {
                 id,
                 value: row.get(0)?,
                 written: row.get(1)?,
                 date: optional_date(row, 2)?,
+                drawing: row.get(3)?,
             })
         })?)
     }
@@ -275,14 +320,17 @@ fn prepare(db: &Connection) -> Result<()> {
                     [Id::new().to_bytes()],
                 )?;
             }
-            old @ 1..=3 => {
+            old @ 1..=4 => {
                 if old == 1 {
                     db.execute_batch(TURNS)?;
                 }
                 if old < 3 {
                     db.execute_batch(TIES)?;
                 }
-                db.execute_batch(DATES)?;
+                if old < 4 {
+                    db.execute_batch(DATES)?;
+                }
+                db.execute_batch(DRAWINGS)?;
             }
             _ => return Ok(()),
         }
@@ -295,8 +343,8 @@ fn prepare(db: &Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Did;
     use crate::testing::{owned, saved};
+    use crate::{Did, Order, Spot};
 
     fn two(folder: &Path) -> (Things, Things) {
         let file = folder.join("termina.db");
@@ -466,6 +514,12 @@ mod tests {
         ALTER TABLE changes DROP COLUMN date;
         CREATE INDEX things_written ON things (id) WHERE written;
     ";
+    const UNDRAW: &str = "
+        DROP TABLE drawings;
+        DROP TABLE drawing_parts;
+        ALTER TABLE things DROP COLUMN drawing;
+        ALTER TABLE changes DROP COLUMN drawing;
+    ";
 
     // The tables and indexes, spacing aside.
     fn shape(things: &Things) -> Vec<String> {
@@ -509,6 +563,7 @@ mod tests {
         }
         let rows = saved(&things);
         let changes = things.changes_since(0).unwrap();
+        things.db.execute_batch(UNDRAW).unwrap();
         things.db.execute_batch(UNDATE).unwrap();
         things.db.execute_batch("PRAGMA user_version = 3;").unwrap();
         drop(things);
@@ -520,6 +575,40 @@ mod tests {
         things.write(&words, now).unwrap();
         assert_eq!(things.search("2026-12-12").unwrap().len(), 1);
         assert_eq!(shape(&things), shape(&Things::in_memory().unwrap()));
+    }
+
+    #[test]
+    fn a_format_4_file_keeps_every_row_and_can_take_a_drawing() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("termina.db");
+        let mut things = Things::open(&file).unwrap();
+        let now = SystemTime::now();
+        for words in [
+            &["garden", "roses", "date=2026-12-12"][..],
+            &["spending", "shop=books", "amount=1"],
+            &["garden", "+", "spending"],
+        ] {
+            things.write(&owned(words), now).unwrap();
+        }
+        let rows = saved(&things);
+        let changes = things.changes_since(0).unwrap();
+        things.db.execute_batch(UNDRAW).unwrap();
+        things.db.execute_batch("PRAGMA user_version = 4;").unwrap();
+        drop(things);
+
+        let mut things = Things::open(&file).unwrap();
+        assert_eq!(saved(&things), rows);
+        assert_eq!(things.changes_since(0).unwrap(), changes);
+        assert_eq!(shape(&things), shape(&Things::in_memory().unwrap()));
+        let garden = things.section_id(&["garden"]).unwrap();
+        let spot = Spot {
+            above: garden,
+            order: Order::Last,
+        };
+        let drawn = things.change(now, |turn| turn.add_drawing(spot, b"lines"));
+        assert_eq!(things.drawing(drawn.unwrap()).unwrap(), b"lines");
+        things.undo(now).unwrap().unwrap();
+        assert_eq!(saved(&things), rows);
     }
 
     #[test]
@@ -549,6 +638,7 @@ mod tests {
                  ALTER TABLE changes DROP COLUMN other;",
             )
             .unwrap();
+        things.db.execute_batch(UNDRAW).unwrap();
         things.db.execute_batch(UNDATE).unwrap();
         things.db.execute_batch("PRAGMA user_version = 2;").unwrap();
         drop(things);

@@ -92,6 +92,18 @@ pub enum Error {
     NoNumbers(String),
     #[error("those numbers are too big to work with")]
     TooBig,
+    #[error("that is no longer there")]
+    Gone,
+    #[error("{0} is a section, not a piece")]
+    Section(String),
+    #[error("nothing can be put in {0}")]
+    HoldsNothing(String),
+    #[error("a detail can't be called {0}")]
+    NoDetail(String),
+    #[error("a drawing can't be changed here")]
+    Drawing,
+    #[error("an error ended this change early; nothing was saved")]
+    Dropped,
     #[error("Nothing to undo")]
     NothingToUndo,
     #[error("Nothing to redo")]
@@ -124,4 +136,4 @@ pub fn listed(names: &[String]) -> String {
     }
 }
 
-pub type Result<T> = std::result::Result<T, Error>;
+pub type Result<T, E = Error> = std::result::Result<T, E>;

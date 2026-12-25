@@ -25,7 +25,7 @@ pub fn named(things: &Things, name: &str) -> Id {
 // Every row of things, links, ties and words.
 pub fn saved(things: &Things) -> Vec<String> {
     [
-        "SELECT quote(id) || quote(value) || name || written || quote(date)
+        "SELECT quote(id) || quote(value) || name || written || quote(date) || quote(drawing)
          FROM things ORDER BY id",
         "SELECT quote(id) || quote(above) || quote(below) || name || quote(place)
          FROM links ORDER BY id",

@@ -56,7 +56,7 @@ impl Things {
         })
     }
 
-    fn delete_in_turn(
+    pub(crate) fn delete_in_turn(
         &mut self,
         Target { link, place }: Target,
         recursive: bool,
@@ -106,10 +106,39 @@ impl Things {
                 still,
             });
         }
-        let gone: Vec<Id> = tree.into_iter().filter(|id| !kept.contains(id)).collect();
+        let shared = self.clear(&tree, &kept, at)?;
+        if pieces.contains(&thing) {
+            return Ok(Deleted::Piece { place, value: name });
+        }
+        let count = tree
+            .iter()
+            .filter(|&id| pieces.contains(id) && !kept.contains(id))
+            .count();
+        let mut path = place;
+        path.push(name);
+        Ok(Deleted::Section {
+            path,
+            pieces: count,
+            kept: shared,
+        })
+    }
+
+    /// Takes a thing out of every place, and what the top then can't reach is gone.
+    pub(crate) fn delete_everywhere(&mut self, id: Id, at: SystemTime) -> Result<()> {
+        let tree = self.tree(id)?;
+        for link in self.links_over(id)? {
+            self.remove_link(link, at)?;
+        }
+        let kept = self.still_reached(&tree)?;
+        self.clear(&tree, &kept, at)?;
+        Ok(())
+    }
+
+    // Takes away all of a tree but what is kept. Gives what of that hung in it.
+    fn clear(&mut self, tree: &[Id], kept: &HashSet<Id>, at: SystemTime) -> Result<Vec<String>> {
         let mut met = HashSet::new();
         let mut shared = Vec::new();
-        for &id in &gone {
+        for &id in tree.iter().filter(|id| !kept.contains(id)) {
             for held in self.links_under(Some(id))? {
                 if kept.contains(&held.below) && met.insert(held.below) {
                     shared.push(self.text(held.below)?);
@@ -120,20 +149,10 @@ impl Things {
                 self.remove_link(over, at)?;
             }
         }
-        for &id in &gone {
+        for &id in tree.iter().filter(|id| !kept.contains(id)) {
             self.remove_thing(id, at)?;
         }
-        if pieces.contains(&thing) {
-            return Ok(Deleted::Piece { place, value: name });
-        }
-        let count = gone.iter().filter(|&id| pieces.contains(id)).count();
-        let mut path = place;
-        path.push(name);
-        Ok(Deleted::Section {
-            path,
-            pieces: count,
-            kept: shared,
-        })
+        Ok(shared)
     }
 
     /// A thing and everything under it, nearest first.

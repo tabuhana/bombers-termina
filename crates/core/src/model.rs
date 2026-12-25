@@ -3,6 +3,8 @@ use std::time::SystemTime;
 use jiff::civil::Date;
 
 pub type Id = ulid::Ulid;
+/// SHA-256.
+pub type Hash = [u8; 32];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Thing {
@@ -12,6 +14,8 @@ pub struct Thing {
     pub written: bool,
     /// When it happened, if that was said.
     pub date: Option<Date>,
+    /// The bytes it is, when it is a drawing; then its value is empty.
+    pub drawing: Option<Hash>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,6 +62,10 @@ pub enum Did {
     Link,
     Unlink,
     Redo,
+    /// What a program did as one turn.
+    Several,
+    /// What undo doesn't go past, so no step ever says it.
+    Stays,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -16,12 +16,13 @@ impl Things {
         date: Option<Date>,
         at: SystemTime,
     ) -> Result<Id> {
-        let id = self.new_id(at)?;
+        let id = self.new_thing_id(at)?;
         let thing = Thing {
             id,
             value: value.to_string(),
             written,
             date,
+            drawing: None,
         };
         self.put_thing(thing, at)?;
         Ok(id)
@@ -31,15 +32,16 @@ impl Things {
     pub(crate) fn put_thing(&mut self, thing: Thing, at: SystemTime) -> Result<()> {
         self.db
             .prepare_cached(
-                "INSERT INTO things (id, value, name, written, date)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO things (id, value, name, written, date, drawing)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?
             .execute(params![
                 thing.id.to_bytes(),
                 thing.value,
                 key(&thing.value),
                 thing.written,
-                thing.date.map(|date| date.to_string())
+                thing.date.map(|date| date.to_string()),
+                thing.drawing
             ])?;
         self.add_words(&thing)?;
         self.log(What::Made, &Version::Thing(thing), at)
@@ -51,14 +53,16 @@ impl Things {
         self.remove_words(thing.id)?;
         self.db
             .prepare_cached(
-                "UPDATE things SET value = ?2, name = ?3, written = ?4, date = ?5 WHERE id = ?1",
+                "UPDATE things SET value = ?2, name = ?3, written = ?4, date = ?5, drawing = ?6
+                 WHERE id = ?1",
             )?
             .execute(params![
                 thing.id.to_bytes(),
                 thing.value,
                 name,
                 thing.written,
-                thing.date.map(|date| date.to_string())
+                thing.date.map(|date| date.to_string()),
+                thing.drawing
             ])?;
         self.add_words(&thing)?;
         self.db
@@ -191,8 +195,8 @@ impl Things {
             .prepare_cached(
                 "INSERT INTO changes
                  (turn, at, device, what, record, value, written, above, below, place, one, other,
-                  date)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                  date, drawing)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             )?
             .execute(params![
                 self.turn,
@@ -210,6 +214,7 @@ impl Things {
                 thing
                     .and_then(|thing| thing.date)
                     .map(|date| date.to_string()),
+                thing.and_then(|thing| thing.drawing),
             ])?;
         Ok(())
     }

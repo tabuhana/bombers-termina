@@ -79,7 +79,9 @@ impl Things {
         let id = thing.id;
 
         let mut result = id;
-        if thing.is_set() {
+        if thing.drawing.is_some() {
+            return Err(Error::Drawing);
+        } else if thing.is_set() {
             if details.is_empty() {
                 return Err(Error::SetText);
             }
@@ -90,7 +92,7 @@ impl Things {
             // The id of a piece in it: the new text was left out.
             return Err(Error::Edit);
         } else if thing.value != *text {
-            result = self.rename(thing.clone(), text, at)?;
+            result = self.rename_thing(thing.clone(), text, at)?;
         }
         Ok((thing, result))
     }
@@ -109,7 +111,7 @@ impl Things {
     }
 
     // Gives what the thing is now, which is another when two sections became one.
-    fn rename(&mut self, thing: Thing, text: &str, at: SystemTime) -> Result<Id> {
+    pub(crate) fn rename_thing(&mut self, thing: Thing, text: &str, at: SystemTime) -> Result<Id> {
         let id = thing.id;
         if !self.is_piece(id)? && (text == "+" || detail(text).is_some()) {
             return Err(Error::NoName(text.to_string()));

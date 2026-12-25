@@ -7,12 +7,17 @@ use jiff::civil::Date;
 
 use crate::names::key;
 use crate::things::Place;
-use crate::{Error, Id, Result, Thing, Things, Written};
+use crate::{Error, Id, Link, Result, Thing, Things, Written};
 
 impl Thing {
     // No typed value is ever empty.
     pub(crate) fn is_set(&self) -> bool {
-        self.value.is_empty()
+        !self.is_named() && self.drawing.is_none()
+    }
+
+    // A set and a drawing have no name, and nothing is put in them.
+    pub(crate) fn is_named(&self) -> bool {
+        !self.value.is_empty()
     }
 }
 
@@ -31,10 +36,13 @@ pub(crate) fn split_details(words: &[String]) -> (&[String], Vec<(&str, &str)>) 
 
 pub(crate) fn detail(word: &str) -> Option<(&str, &str)> {
     let (name, value) = word.split_once('=')?;
+    is_detail_name(name).then_some((name, value))
+}
+
+pub(crate) fn is_detail_name(name: &str) -> bool {
     let mut letters = name.chars();
-    let named = letters.next()?.is_alphabetic()
-        && letters.all(|c| c.is_alphanumeric() || c == '-' || c == '_');
-    named.then_some((name, value))
+    letters.next().is_some_and(char::is_alphabetic)
+        && letters.all(|c| c.is_alphanumeric() || c == '-' || c == '_')
 }
 
 struct Named<'a> {
@@ -135,6 +143,56 @@ impl Things {
         Ok(())
     }
 
+    // Makes a set hold these details and no others, in this order.
+    pub(crate) fn be_details(
+        &mut self,
+        set: Id,
+        details: &[(&str, &str)],
+        at: SystemTime,
+    ) -> Result<()> {
+        self.change_details(set, details, at)?;
+        let wanted = grouped(details);
+        let mut there = Vec::new();
+        for link in self.links_under(Some(set))? {
+            let thing = self.thing(link.below)?;
+            let key = key(&thing.value);
+            let Some(named) = wanted.iter().find(|named| named.key == key) else {
+                for value in self.links_under(Some(link.below))? {
+                    let id = value.below;
+                    self.remove_link(value, at)?;
+                    self.remove_thing(id, at)?;
+                }
+                self.remove_link(link, at)?;
+                self.remove_thing(thing.id, at)?;
+                continue;
+            };
+            if thing.value != named.name {
+                let value = named.name.to_string();
+                self.change_thing(Thing { value, ..thing }, at)?;
+            }
+            there.push((key, link));
+        }
+        if !there
+            .iter()
+            .map(|(key, _)| key)
+            .eq(wanted.iter().map(|named| &named.key))
+        {
+            for named in wanted {
+                for (_, link) in there.iter().filter(|(key, _)| *key == named.key) {
+                    let order = self.new_id(at)?;
+                    self.change_link(
+                        Link {
+                            order,
+                            ..link.clone()
+                        },
+                        at,
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn add_inside(&mut self, above: Id, value: &str, at: SystemTime) -> Result<Id> {
         let id = self.add_thing(value, false, None, at)?;
         self.add_link(Some(above), id, at)?;
@@ -156,6 +214,9 @@ impl Things {
     /// What a thing is shown and named as.
     pub(crate) fn text(&self, id: Id) -> Result<String> {
         let thing = self.thing(id)?;
+        if thing.drawing.is_some() {
+            return Ok("a drawing".to_string());
+        }
         if !thing.is_set() {
             return Ok(thing.value);
         }
@@ -171,7 +232,7 @@ impl Things {
     pub(crate) fn as_typed(&self, id: Id) -> Result<String> {
         let thing = self.thing(id)?;
         if !thing.is_set() {
-            return Ok(thing.value);
+            return self.text(id);
         }
         let mut words: Vec<String> = self
             .details(id)?

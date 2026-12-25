@@ -58,6 +58,11 @@ fn object(out: &mut impl Write, data: &Data, inside: &[Row], indent: usize) -> R
                 }
             }
         }
+        Data::Drawing { id, day, bytes } => write!(
+            out,
+            "{{ \"id\": {}, \"date\": \"{day}\", \"drawing\": {bytes} }}",
+            text(id)?
+        )?,
     }
     Ok(())
 }
@@ -81,6 +86,7 @@ fn text(value: &str) -> Result<String> {
 pub fn csv(out: &mut impl Write, rows: &[Row]) -> Result<usize> {
     let mut seen = HashSet::new();
     let mut sections = 0;
+    let drawing = Said::Text("a drawing".to_string());
     let mut pieces = Vec::new();
     for row in rows {
         // In a table, one thing in two places would count as two.
@@ -90,6 +96,7 @@ pub fn csv(out: &mut impl Write, rows: &[Row]) -> Result<usize> {
         match &row.data {
             Data::Section(_) => sections += 1,
             Data::Piece { day, said, .. } => pieces.push((day, said)),
+            Data::Drawing { day, .. } => pieces.push((day, &drawing)),
         }
     }
 

@@ -110,6 +110,8 @@ pub fn redone(out: &mut impl Write, step: Option<&Step>, year: i16) -> Result<()
 
 fn stepped(out: &mut impl Write, verb: &str, step: &Step, year: i16) -> Result<()> {
     let did = match step.did {
+        // Only a program over the library does several things at once.
+        Did::Several | Did::Stays => "changes that were made together",
         Did::Write => "write",
         Did::Delete => "delete",
         Did::Move => "move",
@@ -120,13 +122,14 @@ fn stepped(out: &mut impl Write, verb: &str, step: &Step, year: i16) -> Result<(
         Did::Redo => "redo",
     };
     writeln!(out, "{verb} the {did}")?;
-    let thing = &step.thing;
-    placed(
-        out,
-        &thing.paths,
-        &lead(&thing.id, thing.date, year),
-        &thing.value,
-    )?;
+    if let Some(thing) = &step.thing {
+        placed(
+            out,
+            &thing.paths,
+            &lead(&thing.id, thing.date, year),
+            &thing.value,
+        )?;
+    }
     if step.joined {
         writeln!(out, "Joined with the section already there")?;
     }

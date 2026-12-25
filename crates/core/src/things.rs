@@ -34,8 +34,6 @@ pub enum Written {
 
 pub(crate) struct Place {
     pub above: Option<Id>,
-    /// The thing each step was, down to `above`.
-    pub route: Vec<Id>,
     pub path: Vec<String>,
 }
 
@@ -138,7 +136,6 @@ impl Things {
     ) -> Result<Place> {
         let mut place = Place {
             above: None,
-            route: Vec::new(),
             path: Vec::new(),
         };
         for step in steps {
@@ -157,7 +154,6 @@ impl Things {
                 }
             };
             place.path.push(self.value(id)?);
-            place.route.push(id);
             place.above = Some(id);
         }
         Ok(place)

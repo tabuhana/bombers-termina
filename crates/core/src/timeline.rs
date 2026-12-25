@@ -8,6 +8,7 @@ use crate::{Id, Result, Things};
 
 pub struct Entry {
     pub at: SystemTime,
+    pub thing: Id,
     /// The shown id, of a piece.
     pub id: Option<String>,
     pub value: String,
@@ -50,7 +51,7 @@ impl Things {
         mut keep: impl FnMut(Date) -> bool,
     ) -> Result<Timeline> {
         let mut found = Vec::new();
-        for id in self.under(path)? {
+        for id in self.inside(path)? {
             let thing = self.thing(id)?;
             if thing.written {
                 let day = thing.date.unwrap_or_else(|| day_of(id.datetime()));
@@ -124,7 +125,7 @@ impl Things {
     }
 
     // Everything below the matches of a path; for one inside a set, the set.
-    fn under(&self, path: &[String]) -> Result<BTreeSet<Id>> {
+    fn inside(&self, path: &[String]) -> Result<BTreeSet<Id>> {
         let mut open = Vec::new();
         let mut under = BTreeSet::new();
         for found in self.find(path)? {
@@ -151,12 +152,13 @@ impl Things {
     pub(crate) fn entry(&self, id: Id, day: Option<Date>) -> Result<Entry> {
         Ok(Entry {
             at: id.datetime(),
+            thing: id,
             id: self.shown(id)?,
             value: self.text(id)?,
             date: self.thing(id)?.date,
             day,
             above: self.above(id)?,
-            places: self.places(id, None)?,
+            places: self.places_but(id, None)?,
         })
     }
 }
