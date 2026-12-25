@@ -1,4 +1,4 @@
-//! Several programs with one file at once, the real `bnb` among them.
+//! Several programs with one file at once, the real `tatl` among them.
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -11,9 +11,9 @@ use termina_core::{Change, Things, What, watch};
 const LIMIT: Duration = Duration::from_secs(60);
 
 fn start(home: &Path, words: &[&str]) -> Child {
-    Command::new(env!("CARGO_BIN_EXE_bnb"))
+    Command::new(env!("CARGO_BIN_EXE_tatl"))
         .args(words)
-        .env("BNB_HOME", home)
+        .env("TATL_HOME", home)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -26,7 +26,7 @@ fn finish(child: Child) {
     assert!(out.status.success(), "{said}");
 }
 
-fn bnb(home: &Path, words: &[&str]) {
+fn tatl(home: &Path, words: &[&str]) {
     finish(start(home, words));
 }
 
@@ -66,7 +66,7 @@ fn an_open_things_reads_what_another_program_wrote() {
         .unwrap();
     assert_eq!(get(&things, &["log"]), ["mine"]);
 
-    bnb(dir.path(), &["log", "theirs"]);
+    tatl(dir.path(), &["log", "theirs"]);
 
     assert_eq!(get(&things, &["log"]), ["mine", "theirs"]);
 }
@@ -86,7 +86,7 @@ fn a_read_in_progress_keeps_its_moment() {
             |_| Date::ZERO,
             |_| {
                 if !deleted {
-                    bnb(dir.path(), &["delete", "log", "-r"]);
+                    tatl(dir.path(), &["delete", "log", "-r"]);
                     deleted = true;
                 }
                 true
@@ -107,12 +107,12 @@ fn undo_takes_back_what_another_program_did_and_a_watch_hears_it() {
     things
         .write(&owned(&["log", "mine"]), SystemTime::now())
         .unwrap();
-    bnb(dir.path(), &["log", "theirs"]);
+    tatl(dir.path(), &["log", "theirs"]);
     let since = things.last_change().unwrap();
     let (heard, hear) = mpsc::channel();
     let _watching = watch(&file, since, move |changes| heard.send(changes).unwrap()).unwrap();
 
-    bnb(dir.path(), &["undo"]);
+    tatl(dir.path(), &["undo"]);
 
     // The value and its link, both gone again.
     let mut got: Vec<Change> = Vec::new();
@@ -132,13 +132,13 @@ fn one_program_undoes_and_another_redoes() {
         .write(&owned(&["log", "mine"]), SystemTime::now())
         .unwrap();
 
-    bnb(dir.path(), &["undo"]);
+    tatl(dir.path(), &["undo"]);
     assert!(things.top().unwrap().is_empty());
     assert!(things.redo(SystemTime::now()).unwrap().is_some());
     assert_eq!(get(&things, &["log"]), ["mine"]);
 
     assert!(things.undo(SystemTime::now()).unwrap().is_some());
-    bnb(dir.path(), &["redo"]);
+    tatl(dir.path(), &["redo"]);
     assert_eq!(get(&things, &["log"]), ["mine"]);
 }
 
@@ -173,7 +173,7 @@ fn a_watch_hears_each_change_once_and_in_order() {
         &["delete", "kitchen", "-r"],
     ];
     for words in commands {
-        bnb(dir.path(), words);
+        tatl(dir.path(), words);
         hear_up_to(things.last_change().unwrap());
     }
 

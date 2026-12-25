@@ -21,7 +21,7 @@ const COMMANDS: [&str; 10] = [
 ];
 
 /// The words typed before the one Tab was pressed on. Every shell passes the
-/// whole line after `--`, `bnb` first; some name the current word's place in
+/// whole line after `--`, `tatl` first; some name the current word's place in
 /// the environment, for the others it is the last.
 pub fn words_before(args: impl Iterator<Item = OsString>, index: Option<usize>) -> Vec<String> {
     let line: Vec<String> = args
@@ -37,7 +37,7 @@ pub fn words_before(args: impl Iterator<Item = OsString>, index: Option<usize>) 
 
 /// One list of words for Tab, so a command word only counts when it is first.
 pub fn command(completer: ArgValueCompleter) -> clap::Command {
-    clap::Command::new("bnb")
+    clap::Command::new("tatl")
         .disable_help_flag(true)
         .disable_version_flag(true)
         .arg(Arg::new("words").num_args(1..).add(completer))
@@ -257,22 +257,22 @@ mod tests {
 
     #[test]
     fn reads_the_words_before_the_current_one() {
-        let bash = ["/bin/bnb", "--", "bnb", "workout", "mo", "later"];
+        let bash = ["/bin/tatl", "--", "tatl", "workout", "mo", "later"];
         assert_eq!(words_before(line(&bash), Some(2)), ["workout"]);
-        let fish = ["bnb", "--", "bnb", "workout", ""];
+        let fish = ["tatl", "--", "tatl", "workout", ""];
         assert_eq!(words_before(line(&fish), None), ["workout"]);
-        let zsh = ["bnb", "--", "bnb", "workout"];
+        let zsh = ["tatl", "--", "tatl", "workout"];
         assert_eq!(words_before(line(&zsh), Some(2)), ["workout"]);
-        assert!(words_before(line(&["bnb", "view"]), None).is_empty());
+        assert!(words_before(line(&["tatl", "view"]), None).is_empty());
     }
 
     #[test]
     fn clap_asks_for_every_word() {
         let lines: [&[&str]; 4] = [
-            &["bnb", ""],
-            &["bnb", "workout", "monday", ""],
-            &["bnb", "design", "view", ""],
-            &["bnb", "reps", "-5", "+", ""],
+            &["tatl", ""],
+            &["tatl", "workout", "monday", ""],
+            &["tatl", "design", "view", ""],
+            &["tatl", "reps", "-5", "+", ""],
         ];
         for words in lines {
             let mut command = command(ArgValueCompleter::new(|_: &OsStr| {

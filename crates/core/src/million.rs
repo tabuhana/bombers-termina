@@ -119,7 +119,7 @@ fn a_million_things() {
     let path = dir.path().join("termina.db");
     let now = SystemTime::now();
     let mut things = Things::open(&path).unwrap();
-    // Only for the filling: what is measured runs as `bnb` does.
+    // Only for the filling: what is measured runs as `tatl` does.
     things
         .db
         .execute_batch("PRAGMA synchronous = OFF; PRAGMA cache_size = -1000000;")

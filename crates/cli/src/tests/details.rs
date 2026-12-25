@@ -111,7 +111,7 @@ fn details_go_last_or_nothing_is_written() {
     ] {
         assert_eq!(
             session.say(words),
-            "error: details go last: bnb workout bench reps=12 weight=60\n"
+            "error: details go last: tatl workout bench reps=12 weight=60\n"
         );
     }
     assert_eq!(session.say(&["view"]), "Nothing yet\n");

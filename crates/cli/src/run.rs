@@ -103,14 +103,14 @@ fn timeline(
 
 fn completion(out: &mut impl Write, shell: Shell) -> Result<()> {
     let (file, line) = match shell {
-        Shell::Bash => ("~/.bashrc", "source <(COMPLETE=bash bnb)"),
-        Shell::Zsh => ("~/.zshrc", "source <(COMPLETE=zsh bnb)"),
-        Shell::Fish => ("~/.config/fish/config.fish", "COMPLETE=fish bnb | source"),
+        Shell::Bash => ("~/.bashrc", "source <(COMPLETE=bash tatl)"),
+        Shell::Zsh => ("~/.zshrc", "source <(COMPLETE=zsh tatl)"),
+        Shell::Fish => ("~/.config/fish/config.fish", "COMPLETE=fish tatl | source"),
         Shell::Powershell => (
             "$PROFILE",
-            r#"$env:COMPLETE = "powershell"; bnb | Out-String | Invoke-Expression; Remove-Item Env:\COMPLETE"#,
+            r#"$env:COMPLETE = "powershell"; tatl | Out-String | Invoke-Expression; Remove-Item Env:\COMPLETE"#,
         ),
-        Shell::Elvish => ("~/.elvish/rc.elv", "eval (E:COMPLETE=elvish bnb | slurp)"),
+        Shell::Elvish => ("~/.elvish/rc.elv", "eval (E:COMPLETE=elvish tatl | slurp)"),
     };
     writeln!(
         out,

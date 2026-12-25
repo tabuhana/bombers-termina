@@ -26,7 +26,7 @@ pub fn written(out: &mut impl Write, written: &Written, year: i16) -> Result<()>
         Written::Already(path) => {
             writeln!(
                 out,
-                "{} is already there; to look at it: bnb view {}",
+                "{} is already there; to look at it: tatl view {}",
                 route(path),
                 typed(path)
             )?;
@@ -253,7 +253,7 @@ pub fn older(out: &mut impl Write, path: &[String]) -> Result<()> {
     if !words.is_empty() {
         words.push(' ');
     }
-    writeln!(out, "Older: bnb timeline {words}--all")
+    writeln!(out, "Older: tatl timeline {words}--all")
 }
 
 // Neighbours in the same place share one heading.

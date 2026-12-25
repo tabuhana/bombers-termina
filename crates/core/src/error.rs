@@ -7,7 +7,7 @@ pub enum Error {
     Disk(rusqlite::Error),
     #[error("the disk is full; nothing was saved")]
     Full,
-    #[error("the file is damaged, or isn't a file of bnb")]
+    #[error("the file is damaged, or isn't a file of tatl")]
     Damaged,
     #[error("another program has been saving for too long; nothing was saved")]
     Busy,
@@ -15,13 +15,13 @@ pub enum Error {
     Watch(#[from] notify::Error),
     #[error("too many new ids in one millisecond")]
     Ids(#[from] ulid::MonotonicError),
-    #[error("this file was saved by a newer bnb; update this one")]
+    #[error("this file was saved by a newer tatl; update this one")]
     NewerFile,
     #[error("an empty word can't be written")]
     Empty,
-    #[error("+ goes between two places: bnb biology + gardening \"...\"")]
+    #[error("+ goes between two places: tatl biology + gardening \"...\"")]
     Plus,
-    #[error("details go last: bnb workout bench reps=12 weight=60")]
+    #[error("details go last: tatl workout bench reps=12 weight=60")]
     DetailsLast,
     #[error("{0} has no value")]
     NoValue(String),
@@ -33,7 +33,7 @@ pub enum Error {
     OneDate,
     #[error(
         "a date goes with something new; for a piece that is there: \
-         bnb edit weight <id> date=2026-12-14"
+         tatl edit weight <id> date=2026-12-14"
     )]
     DateNew,
     #[error("{0} is a section, and only a piece has a date")]
@@ -42,7 +42,7 @@ pub enum Error {
     Itself(String),
     #[error("{name} is already in {place}")]
     AlreadyIn { name: String, place: String },
-    #[error("{name} is a section in {place}; to link it: bnb {command}")]
+    #[error("{name} is a section in {place}; to link it: tatl {command}")]
     LinkIt {
         name: String,
         place: String,
@@ -72,13 +72,13 @@ pub enum Error {
         from: String,
         still: String,
     },
-    #[error("say what to move and where: bnb move jobs rust to programming")]
+    #[error("say what to move and where: tatl move jobs rust to programming")]
     Move,
     #[error("can't move {0} inside itself")]
     Inside(String),
     #[error("{0} is already there")]
     There(String),
-    #[error("say what to change and its new text: bnb edit anna favorites color colors")]
+    #[error("say what to change and its new text: tatl edit anna favorites color colors")]
     Edit,
     #[error("to change a set, name the detail: weight=65")]
     SetText,
@@ -87,7 +87,7 @@ pub enum Error {
     #[error("a section can't be called {0}: a path couldn't name it")]
     NoName(String),
     #[error(
-        "nothing in {0} is a number; a detail is named last: bnb get workout bench weight --sum"
+        "nothing in {0} is a number; a detail is named last: tatl get workout bench weight --sum"
     )]
     NoNumbers(String),
     #[error("those numbers are too big to work with")]

@@ -87,7 +87,7 @@ fn new_text_may_start_with_a_dash() {
             format!("list\n  {id}  {text}\n")
         );
     }
-    assert_eq!(stopped(&["bnb", "edit", "--help"]), ErrorKind::DisplayHelp);
+    assert_eq!(stopped(&["tatl", "edit", "--help"]), ErrorKind::DisplayHelp);
 }
 
 #[test]
@@ -208,7 +208,7 @@ fn edit_refuses_and_saves_nothing() {
     session.write(&[&["anna", "color", "blue"]]);
     let before = session.things.last_change().unwrap();
     let usage =
-        "error: say what to change and its new text: bnb edit anna favorites color colors\n";
+        "error: say what to change and its new text: tatl edit anna favorites color colors\n";
 
     for words in [&["edit"][..], &["edit", "anna"], &["edit", "a=1", "b=2"]] {
         assert_eq!(session.say(words), usage);

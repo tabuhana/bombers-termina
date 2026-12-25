@@ -69,7 +69,7 @@ fn text_is_left_out_and_text_alone_is_refused() {
             session.say(&["get", place, "--sum"]),
             format!(
                 "error: nothing in {place} is a number; \
-                 a detail is named last: bnb get workout bench weight --sum\n"
+                 a detail is named last: tatl get workout bench weight --sum\n"
             )
         );
     }
@@ -111,7 +111,7 @@ fn a_piece_of_the_name_is_no_place_to_look_in() {
 #[test]
 fn one_flag_at_a_time() {
     assert_eq!(
-        stopped(&["bnb", "get", "log", "--sum", "--avg"]),
+        stopped(&["tatl", "get", "log", "--sum", "--avg"]),
         ErrorKind::ArgumentConflict
     );
 }

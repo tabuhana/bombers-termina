@@ -1,6 +1,6 @@
 # CLAUDE.md: Termina
 
-Termina is the brain of Bombers, built from scratch in Rust: it runs as `bnb`
+Termina is the brain of Bombers, built from scratch in Rust: it runs as `tatl`
 in any terminal and never touches the network. Communion (a separate tool,
 later) and Bombers Notebook (the package) are built around it. Today's Bombers
 (`../client`, `../server`) is a reference only: none of its rules apply here.
@@ -44,7 +44,7 @@ crates/core/src/      the library. Never prints, reads keys or touches the netwo
   work.rs             tests: no command does more work when more is saved
   million.rs          the ignored speed test
   testing.rs          what core's tests share
-crates/cli/src/       the `bnb` program over core
+crates/cli/src/       the `tatl` program over core
   args.rs             the commands (clap)
   date.rs             `@dec12`, written out before core sees it
   run.rs              what each command does
@@ -53,14 +53,14 @@ crates/cli/src/       the `bnb` program over core
   file.rs             where the file lives, and opening it
   tests.rs, tests/    the commands, run against memory and disk
 crates/cli/tests/
-  together.rs         several programs with one file, the real `bnb` among them
-  mishaps.rs          the real `bnb` killed while it saves, and with a damaged file
+  together.rs         several programs with one file, the real `tatl` among them
+  mishaps.rs          the real `tatl` killed while it saves, and with a damaged file
   numbers.rs          that a number is printed alone, and what was left out beside it
 ```
 
 ## The data
 
-One SQLite file, `<data folder>/termina/termina.db`, or in the folder `BNB_HOME`
+One SQLite file, `<data folder>/termina/termina.db`, or in the folder `TATL_HOME`
 names. It is the only copy: no second one beside it, no folder of files (his call).
 While it is open, SQLite keeps `-wal` and `-shm` files beside it, and the newest
 saves can be in `-wal`: never copy `termina.db` alone. `things.redb` and
@@ -101,32 +101,32 @@ told by the file system, never polling.
 ## Commands
 
 ```
-bnb workout monday bench reps 12              write: the last word is the value
-bnb biology + gardening "Plants make sugar."  one thing in two places
-bnb biology + gardening                       link two sections, neither inside the other
-bnb biology + gardening <id>                  a piece of gardening's, in biology too
-bnb workout monday bench reps=12 weight=60    details that belong together: one set
-bnb weight 80.2 date=2026-12-12               the day it happened; last, or among details
-bnb weight 80.2 @dec12                        the same, short for this year; also @now,
-                                              @today, @yesterday, @tomorrow, and
-                                              @mon to @sun (the next) and @lastmon to
-                                              @lastsun (the last), never today
-bnb view [path]
-bnb get <path> [--all]                        just the data; all levels with --all
-bnb get <path> --sum                          one number from it; also --avg, --min, --max
-bnb search <words>
-bnb timeline [path] [--all]                   the latest 7 days unless --all
-bnb delete <path> <id>                        one piece
-bnb delete <path> -r                          a section and everything in it
-bnb delete biology + gardening                take the link away
-bnb move <path> [id] to <path>                a piece by id, a section by name; `to top`
-bnb edit <path> <id> "new text"               a piece by id; `weight=65` for one detail
-bnb edit <path> <id> @dec12                   set the day; new text can go with it
-bnb edit <path> <section> <name>              rename a section
-bnb undo                                      the last command; again goes further back
-bnb redo                                      what undo took back, until something changes
-bnb completion <shell>
-bnb -h/--help, -v/--version
+tatl workout monday bench reps 12              write: the last word is the value
+tatl biology + gardening "Plants make sugar."  one thing in two places
+tatl biology + gardening                       link two sections, neither inside the other
+tatl biology + gardening <id>                  a piece of gardening's, in biology too
+tatl workout monday bench reps=12 weight=60    details that belong together: one set
+tatl weight 80.2 date=2026-12-12               the day it happened; last, or among details
+tatl weight 80.2 @dec12                        the same, short for this year; also @now,
+                                               @today, @yesterday, @tomorrow, and
+                                               @mon to @sun (the next) and @lastmon to
+                                               @lastsun (the last), never today
+tatl view [path]
+tatl get <path> [--all]                        just the data; all levels with --all
+tatl get <path> --sum                          one number from it; also --avg, --min, --max
+tatl search <words>
+tatl timeline [path] [--all]                   the latest 7 days unless --all
+tatl delete <path> <id>                        one piece
+tatl delete <path> -r                          a section and everything in it
+tatl delete biology + gardening                take the link away
+tatl move <path> [id] to <path>                a piece by id, a section by name; `to top`
+tatl edit <path> <id> "new text"               a piece by id; `weight=65` for one detail
+tatl edit <path> <id> @dec12                   set the day; new text can go with it
+tatl edit <path> <section> <name>              rename a section
+tatl undo                                      the last command; again goes further back
+tatl redo                                      what undo took back, until something changes
+tatl completion <shell>
+tatl -h/--help, -v/--version
 ```
 
 - A section holds something, is linked, or was made on the way; it has no id. Anything
@@ -142,7 +142,7 @@ bnb -h/--help, -v/--version
 - Edit keeps a thing's id, places and time.
 - A date is typed in those forms only (his call); it has no time of day. Any other `date=...`, and any other
   single word that starts with `@`, is refused: a typo must not become text. Only a
-  piece takes one. PowerShell drops an unquoted `@dec12` before `bnb` sees it.
+  piece takes one. PowerShell drops an unquoted `@dec12` before `tatl` sees it.
 - Command words count only when first. Anything else writes.
 - Writing finds or makes each step under the one before, and never skips one.
   The value is always added, unless a thing of that name there holds things:

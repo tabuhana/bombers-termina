@@ -165,7 +165,7 @@ mod tests {
             ),
             (
                 &["weight", "date=2026-12-01", "81"],
-                "details go last: bnb workout bench reps=12 weight=60",
+                "details go last: tatl workout bench reps=12 weight=60",
             ),
         ] {
             let error = refused(&mut things, |things| write(things, words).err());
@@ -197,7 +197,7 @@ mod tests {
             assert_eq!(
                 error,
                 "a date goes with something new; for a piece that is there: \
-                 bnb edit weight <id> date=2026-12-14",
+                 tatl edit weight <id> date=2026-12-14",
                 "{words:?}"
             );
         }

@@ -149,7 +149,7 @@ fn redo_with_nothing_undone_says_so() {
 #[test]
 fn redo_takes_no_words_and_only_counts_first() {
     assert_eq!(
-        stopped(&["bnb", "redo", "that"]),
+        stopped(&["tatl", "redo", "that"]),
         ErrorKind::UnknownArgument
     );
     let mut session = Session::new();
@@ -160,7 +160,7 @@ fn redo_takes_no_words_and_only_counts_first() {
 #[test]
 fn undo_takes_no_words_and_only_counts_first() {
     assert_eq!(
-        stopped(&["bnb", "undo", "that"]),
+        stopped(&["tatl", "undo", "that"]),
         ErrorKind::UnknownArgument
     );
     let mut session = Session::new();

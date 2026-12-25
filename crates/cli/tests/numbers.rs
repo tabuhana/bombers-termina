@@ -1,13 +1,13 @@
-//! That the real `bnb` prints a number alone, and says beside it what it left out.
+//! That the real `tatl` prints a number alone, and says beside it what it left out.
 
 use std::process::{Command, Output};
 
 #[test]
 fn what_is_left_out_is_told_apart_from_the_number() {
     let dir = tempfile::tempdir().unwrap();
-    let bnb = |words: &[&str]| -> Output {
-        let out = Command::new(env!("CARGO_BIN_EXE_bnb"))
-            .env("BNB_HOME", dir.path())
+    let tatl = |words: &[&str]| -> Output {
+        let out = Command::new(env!("CARGO_BIN_EXE_tatl"))
+            .env("TATL_HOME", dir.path())
             .args(words)
             .output()
             .unwrap();
@@ -20,15 +20,15 @@ fn what_is_left_out_is_told_apart_from_the_number() {
             String::from_utf8(out.stderr.clone()).unwrap(),
         )
     };
-    bnb(&["weight", "80.5"]);
-    bnb(&["weight", "79.5"]);
+    tatl(&["weight", "80.5"]);
+    tatl(&["weight", "79.5"]);
     let sum = ["get", "weight", "--sum"];
-    assert_eq!(said(&bnb(&sum)), ("160.0\n".into(), String::new()));
+    assert_eq!(said(&tatl(&sum)), ("160.0\n".into(), String::new()));
 
-    bnb(&["weight", "80 kg"]);
+    tatl(&["weight", "80 kg"]);
 
     assert_eq!(
-        said(&bnb(&sum)),
+        said(&tatl(&sum)),
         (
             "160.0\n".into(),
             "Left out 1 piece that isn't a number\n".into()

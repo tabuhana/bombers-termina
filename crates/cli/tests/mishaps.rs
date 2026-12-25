@@ -1,4 +1,4 @@
-//! The real `bnb` stopped in the middle of a save, and given a damaged file.
+//! The real `tatl` stopped in the middle of a save, and given a damaged file.
 
 use std::fs;
 use std::path::Path;
@@ -11,10 +11,10 @@ use termina_core::{Error, Things};
 const DETAILS: usize = 1_500;
 const ROUNDS: u32 = 12;
 
-fn bnb(home: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_bnb"));
+fn tatl(home: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_tatl"));
     command
-        .env("BNB_HOME", home)
+        .env("TATL_HOME", home)
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     command
@@ -25,13 +25,13 @@ fn owned(words: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn a_bnb_that_is_killed_saves_all_of_it_or_nothing() {
+fn a_tatl_that_is_killed_saves_all_of_it_or_nothing() {
     // One set, so long that saving it takes a while.
     let mut long = owned(&["big"]);
     long.extend((0..DETAILS).map(|n| format!("detail{n}={n}")));
     let dir = tempfile::tempdir().unwrap();
     let started = Instant::now();
-    assert!(bnb(dir.path()).args(&long).status().unwrap().success());
+    assert!(tatl(dir.path()).args(&long).status().unwrap().success());
     let takes = started.elapsed();
 
     let mut nothing = 0;
@@ -45,13 +45,13 @@ fn a_bnb_that_is_killed_saves_all_of_it_or_nothing() {
         let before = things.last_change().unwrap();
         drop(things);
 
-        let mut child = bnb(dir.path()).args(&long).spawn().unwrap();
+        let mut child = tatl(dir.path()).args(&long).spawn().unwrap();
         thread::sleep(takes * round / ROUNDS);
         let _ = child.kill();
         let finished = child.wait().unwrap().success();
 
         // The next one can save at once.
-        let next = bnb(dir.path()).args(["log", "after"]).status().unwrap();
+        let next = tatl(dir.path()).args(["log", "after"]).status().unwrap();
         assert!(next.success());
         let things = Things::open(&file).unwrap();
         assert_eq!(
@@ -84,7 +84,7 @@ fn a_damaged_file_is_told_in_one_line() {
     fs::write(&file, &text).unwrap();
 
     for words in [&["view"][..], &["log", "x"], &["undo"]] {
-        let out = bnb(dir.path())
+        let out = tatl(dir.path())
             .args(words)
             .stderr(Stdio::piped())
             .output()
@@ -93,7 +93,7 @@ fn a_damaged_file_is_told_in_one_line() {
         assert!(!out.status.success());
         assert_eq!(
             String::from_utf8_lossy(&out.stderr),
-            "Error: the file is damaged, or isn't a file of bnb\n"
+            "Error: the file is damaged, or isn't a file of tatl\n"
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), text);
     }

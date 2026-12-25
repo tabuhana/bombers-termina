@@ -44,7 +44,7 @@ impl Session {
     }
 
     fn say(&mut self, words: &[&str]) -> String {
-        let command = parse(std::iter::once("bnb").chain(words.iter().copied()))
+        let command = parse(std::iter::once("tatl").chain(words.iter().copied()))
             .unwrap_or_else(|error| panic!("{error}"));
         let mut out = Vec::new();
         match run(command, &mut self.things, &self.env, &mut out) {
@@ -150,7 +150,7 @@ fn a_value_that_holds_things_names_that_place() {
 
     assert_eq!(
         session.say(&["programming", "Rust"]),
-        "programming > rust is already there; to look at it: bnb view programming rust\n"
+        "programming > rust is already there; to look at it: tatl view programming rust\n"
     );
     assert_eq!(session.say(&["get", "programming"]), "rust\n");
 }
@@ -162,7 +162,7 @@ fn the_top_has_one_thing_per_name() {
 
     assert_eq!(
         session.say(&["Biology"]),
-        "biology is already there; to look at it: bnb view biology\n"
+        "biology is already there; to look at it: tatl view biology\n"
     );
     assert_eq!(session.say(&["view"]), format!("{}  biology\n", ids[0]));
 }
@@ -214,7 +214,7 @@ fn plus_never_hangs_a_section_and_says_how_to_link_it() {
 
     assert_eq!(
         session.say(&["learning", "+", "jobs", "programming"]),
-        "error: programming is a section in learning; to link it: bnb jobs + learning programming\n"
+        "error: programming is a section in learning; to link it: tatl jobs + learning programming\n"
     );
     assert_eq!(session.say(&["view"]), "learning\n");
     assert_eq!(
@@ -261,14 +261,14 @@ fn plus_says_when_it_already_hangs_everywhere() {
 
     assert_eq!(
         session.say(&["learning", "+", "jobs", &ids[0]]),
-        "programming is already there; to look at it: bnb view programming\n"
+        "programming is already there; to look at it: tatl view programming\n"
     );
 }
 
 #[test]
 fn plus_goes_between_two_places() {
     let mut session = Session::new();
-    let wrong = "error: + goes between two places: bnb biology + gardening \"...\"\n";
+    let wrong = "error: + goes between two places: tatl biology + gardening \"...\"\n";
 
     for words in [
         &["+", "biology", "x"][..],
@@ -573,7 +573,7 @@ fn names_of_only_symbols_match_by_their_text() {
     assert_eq!(session.say(&["get", "/"]), "root\n");
     assert_eq!(
         session.say(&["?!"]),
-        "?! is already there; to look at it: bnb view \"?!\"\n"
+        "?! is already there; to look at it: tatl view \"?!\"\n"
     );
 }
 
@@ -624,11 +624,11 @@ fn the_timeline_shows_the_latest_seven_days() {
         day(8),
         day(7)
     )));
-    assert!(latest.ends_with(&format!("{}Older: bnb timeline --all\n", day(2))));
+    assert!(latest.ends_with(&format!("{}Older: tatl timeline --all\n", day(2))));
     assert!(
         session
             .say(&["timeline", "log"])
-            .ends_with(&format!("{}Older: bnb timeline log --all\n", day(2)))
+            .ends_with(&format!("{}Older: tatl timeline log --all\n", day(2)))
     );
     assert!(
         session
@@ -705,16 +705,16 @@ fn stopped(words: &[&str]) -> ErrorKind {
 }
 
 #[test]
-fn bnb_alone_and_its_flags_print() {
+fn tatl_alone_and_its_flags_print() {
     assert_eq!(
-        stopped(&["bnb"]),
+        stopped(&["tatl"]),
         ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
     );
     for flag in ["-h", "--help"] {
-        assert_eq!(stopped(&["bnb", flag]), ErrorKind::DisplayHelp);
+        assert_eq!(stopped(&["tatl", flag]), ErrorKind::DisplayHelp);
     }
     for flag in ["-v", "--version"] {
-        assert_eq!(stopped(&["bnb", flag]), ErrorKind::DisplayVersion);
+        assert_eq!(stopped(&["tatl", flag]), ErrorKind::DisplayVersion);
     }
 }
 
@@ -722,12 +722,15 @@ fn bnb_alone_and_its_flags_print() {
 fn the_help_is_a_line_for_each_way_to_use_it() {
     let help = command().render_help().to_string();
 
-    assert!(help.starts_with("Usage:\n  bnb <PATH> <VALUE>  "), "{help}");
+    assert!(
+        help.starts_with("Usage:\n  tatl <PATH> <VALUE>  "),
+        "{help}"
+    );
     for line in help.lines() {
         assert!(line.chars().count() < 80, "{line}");
     }
     for known in command().get_subcommands() {
-        let start = format!("  bnb {}", known.get_name());
+        let start = format!("  tatl {}", known.get_name());
         assert!(help.lines().any(|line| line.starts_with(&start)), "{start}");
     }
 }
@@ -736,6 +739,6 @@ fn the_help_is_a_line_for_each_way_to_use_it() {
 fn completion_prints_the_line_to_add() {
     assert_eq!(
         Session::new().say(&["completion", "bash"]),
-        "Add this line to ~/.bashrc, then open a new terminal:\nsource <(COMPLETE=bash bnb)\n"
+        "Add this line to ~/.bashrc, then open a new terminal:\nsource <(COMPLETE=bash tatl)\n"
     );
 }

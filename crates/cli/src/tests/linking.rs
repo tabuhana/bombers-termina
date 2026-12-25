@@ -136,7 +136,7 @@ fn a_piece_is_hung_by_its_id_from_the_last_place() {
     );
     assert_eq!(
         session.say(&words),
-        "Sun. is already there; to look at it: bnb view sun\n"
+        "Sun. is already there; to look at it: tatl view sun\n"
     );
     assert_eq!(
         session.say(&["view", "termina"]),
@@ -185,7 +185,7 @@ fn a_link_that_can_not_be_is_refused_and_nothing_is_written() {
     for (words, why) in [
         (
             &["biology", "+", "gardening", "plants"][..],
-            "plants is a section in biology; to link it: bnb gardening + biology plants",
+            "plants is a section in biology; to link it: tatl gardening + biology plants",
         ),
         (&["biology", "+", "plants"], "plants is already in biology"),
         (&["biology", "+", "biology"], "can't link biology to itself"),
@@ -226,7 +226,7 @@ fn a_link_is_taken_away_and_what_is_shared_stays() {
     assert_eq!(session.say(&["get", "b"]), "2\nboth\n");
     assert_eq!(
         session.say(&["delete", "a", "+"]),
-        "error: + goes between two places: bnb biology + gardening \"...\"\n"
+        "error: + goes between two places: tatl biology + gardening \"...\"\n"
     );
     assert_eq!(
         session.say(&["delete", "a", "+", "nowhere"]),

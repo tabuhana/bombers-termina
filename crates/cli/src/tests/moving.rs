@@ -71,7 +71,7 @@ fn move_needs_what_and_where_with_one_to_between() {
     ] {
         assert_eq!(
             session.say(words),
-            "error: say what to move and where: bnb move jobs rust to programming\n"
+            "error: say what to move and where: tatl move jobs rust to programming\n"
         );
     }
     assert_eq!(session.say(&["view"]), "jobs\n");

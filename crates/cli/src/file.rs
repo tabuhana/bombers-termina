@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use termina_core::Things;
 
 pub fn open() -> Result<Things> {
-    let folder = match std::env::var_os("BNB_HOME") {
+    let folder = match std::env::var_os("TATL_HOME") {
         Some(folder) => PathBuf::from(folder),
         None => dirs::data_dir()
             .context("this machine has no data folder")?
