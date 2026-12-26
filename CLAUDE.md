@@ -39,6 +39,10 @@ crates/core/src/      the library. Never prints, reads keys or touches the netwo
   numbers.rs          adding up what get finds
   data.rs             what get finds, for other programs
   timeline.rs         what was written, by the day it happened
+  turn.rs             what a program changes: by whole ids, as it is, several as one turn
+  order.rs            putting a thing before or after another
+  found.rs            what a program reads: by whole ids, and between two days
+  drawing.rs          keeping the bytes of drawings
   search.rs           words, forgiving typos
   messy.rs            tests: long runs of commands picked by chance, all undone and redone
   mishaps.rs          tests: a save cut off, a full disk, a damaged file
@@ -72,7 +76,7 @@ Tables (`schema.sql`): `things`, `links` (`above` NULL is the top; `place` is th
 order; `name` is what is below's, for finding a path step), `ties` (two sections
 linked as equals, the smaller id in `one`), `words`, `changes`,
 `turns` (one row for each turn that changed something: what it did, to what, and
-which turn an undo or a redo took back), `meta`. `written` is false for a step made
+which turn an undo or a redo took back), `drawings`, `drawing_parts`, `meta`. `written` is false for a step made
 on the way. An id is a ULID's 16 bytes. The format number is `PRAGMA user_version`;
 a higher one is refused. Changing a table: raise it and carry the old data over.
 
@@ -83,19 +87,24 @@ Under it hangs one thing per name, and under that its values, both `written` fal
 counts on the local day it was written. It is a column, never a detail or words to
 search. Core knows no time zone and no today: the caller turns times into days.
 
+A drawing is a thing with an empty value and `drawing` set: the SHA-256 of its bytes. They
+are cut where their content says and each different part is kept once, for good, since the
+history names every version. Only a program makes one; no command reads or searches its bytes.
+
 A name's key is its handle, or its folded text when it has no handle; past 64
 characters it is the first 64 plus an FNV-1a hash of the whole.
 
 Several programs can have the file open: an agent writes while he has it open and
 he sees it. One writes at a time and the others wait up to 5 seconds; reading never
 waits. A write is one turn (`save`): looking up and saving happen inside it, and any
-error saves nothing. A command's reads share one read transaction (`read`). Neither
-nests.
+error saves nothing. A command's reads share one read transaction (`read`), or the turn
+they are in. Turns don't nest.
 
 Only `edit.rs` changes `things`, `links` and `ties`, and it logs each change in `changes`.
 All that one command did shares a `turn`, and `save` makes it say what that was.
 Undo takes back the newest turn not yet taken back, whoever did it, as new changes;
-turns without a row (format 1) are out of its reach. Redo takes back the newest undo,
+turns without a row (format 1) are out of its reach, and so is a turn that `stays` with
+all before it. Redo takes back the newest undo,
 until another command changes something. No command shows the history;
 it is also there for Communion. `watch` hands a program every change after a number,
 told by the file system, never polling.
@@ -166,6 +175,23 @@ tatl -h/--help, -v/--version
   values as typed, and always a day: the date, or the day it was written.
 - Anything that walks up or down stops at a thing it is already inside.
 - Tab offers what holds things under the path so far, and everything at the top.
+
+## The library, for programs
+
+Bombers' built-in parts are written against it, so ask the Bombers lead before a name or a
+meaning changes. A program goes by whole ids and says what it means, so no word it saves is
+read as `+`, a detail or a date.
+
+- `change` is one turn and one undo: all of it, or nothing when it gives an error, which can
+  be the program's own. A step refused inside it leaves nothing of itself. `Turn` reads like
+  `Things`.
+- It can do no more than `tatl` could type back: detail names, one thing per name at the top,
+  a path to every section.
+- `place` moves only the thing's own link, unless there is no room left between two.
+- `rename` and `place` give the id a thing has now: two sections of one name become one.
+- `link` refuses two things of one name in one place, which could not be told apart.
+- For carrying old notes over: `written` gives what is added the time it was first written,
+  and `stays` keeps undo from taking the carry back.
 
 ## Rules
 
