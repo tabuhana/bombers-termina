@@ -19,6 +19,7 @@ const HELP: &str = "\
   tatl get <PATH> --sum            Add up its numbers; also --avg, --min, --max
   tatl get <PATH> --json           As JSON, for other programs
   tatl get <PATH> --csv            As CSV, for a spreadsheet
+  tatl import <PATH> <FILE>        Write what is in a CSV, JSON or text file
   tatl search <WORDS>              Find something by its words
   tatl timeline [PATH]             What you wrote, newest first
   tatl edit <PATH> <ID> <VALUE>    Reword something
@@ -76,6 +77,13 @@ pub enum Command {
         all: bool,
         #[command(flatten)]
         form: Form,
+    },
+    /// Write what is in a CSV, JSON or text file, all of it or nothing
+    #[command(override_usage = "tatl import <PATH> <FILE>")]
+    Import {
+        // The file is the last of them.
+        #[arg(required = true, num_args = 2.., value_names = ["PATH", "FILE"], hide = true)]
+        path: Vec<String>,
     },
     /// Find something by its words, and see where it is
     #[command(override_usage = "tatl search <WORDS>")]

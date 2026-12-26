@@ -11,6 +11,7 @@ mod error;
 mod found;
 mod history;
 mod ids;
+mod import;
 #[cfg(test)]
 mod messy;
 #[cfg(test)]
@@ -38,11 +39,13 @@ mod watch;
 mod work;
 
 pub use data::{Data, Row, Said};
+pub use date::read_date;
 pub use db::Things;
 pub use delete::Deleted;
 pub use editing::Edited;
 pub use error::{Error, Result, counted, listed};
 pub use found::{Dated, Found, Is, Section, Undated};
+pub use import::{blocks, rows};
 pub use model::{Change, Did, Hash, Id, Link, Thing, Tie, Version, What};
 pub use moving::Moved;
 pub use names::{handle, typed};

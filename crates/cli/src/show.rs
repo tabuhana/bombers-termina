@@ -8,6 +8,8 @@ use termina_core::{
     Deleted, Did, Edited, Entry, Line, Moved, Step, Tree, Written, counted, listed, typed,
 };
 
+use crate::import::Imported;
+
 // Where a value is cut when it is only being named.
 const CUT: usize = 60;
 
@@ -40,6 +42,18 @@ pub fn written(out: &mut impl Write, written: &Written, year: i16) -> Result<()>
         }
     }
     Ok(())
+}
+
+pub fn imported(out: &mut impl Write, path: &[String], imported: &Imported) -> Result<()> {
+    writeln!(out, "Added {} to {}", counted(imported.pieces), route(path))?;
+    match imported.drawings {
+        0 => Ok(()),
+        1 => writeln!(out, "Left out 1 drawing; a file has only its size"),
+        drawings => writeln!(
+            out,
+            "Left out {drawings} drawings; a file has only their size"
+        ),
+    }
 }
 
 pub fn deleted(out: &mut impl Write, deleted: &Deleted) -> Result<()> {

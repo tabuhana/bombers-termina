@@ -1,15 +1,18 @@
 use std::ffi::{OsStr, OsString};
 
 use clap::{Arg, ValueEnum};
-use clap_complete::engine::{ArgValueCompleter, CompletionCandidate};
+use clap_complete::engine::{
+    ArgValueCompleter, CompletionCandidate, PathCompleter, ValueCompleter,
+};
 use termina_core::{Things, handle};
 
 use crate::args::Shell;
 use crate::file;
 
-const COMMANDS: [&str; 10] = [
+const COMMANDS: [&str; 11] = [
     "view",
     "get",
+    "import",
     "search",
     "timeline",
     "delete",
@@ -46,14 +49,23 @@ pub fn command(completer: ArgValueCompleter) -> clap::Command {
 // A Tab press has nowhere to show an error, so it offers nothing instead.
 pub fn completer(before: Vec<String>) -> ArgValueCompleter {
     ArgValueCompleter::new(move |typed: &OsStr| {
-        file::open()
+        let mut words: Vec<CompletionCandidate> = file::open()
             .ok()
             .and_then(|things| offered(&things, &before, &typed.to_string_lossy()).ok())
             .unwrap_or_default()
             .into_iter()
             .map(CompletionCandidate::new)
-            .collect()
+            .collect();
+        if takes_file(&before) {
+            words.extend(PathCompleter::file().complete(typed));
+        }
+        words
     })
+}
+
+// The last word of an import is a file.
+fn takes_file(before: &[String]) -> bool {
+    before.len() > 1 && before[0] == "import"
 }
 
 fn offered(things: &Things, before: &[String], typed: &str) -> termina_core::Result<Vec<String>> {
@@ -63,7 +75,7 @@ fn offered(things: &Things, before: &[String], typed: &str) -> termina_core::Res
             words.extend(COMMANDS.map(String::from));
             Some(Vec::new())
         }
-        Some("view") => Some(before[1..].to_vec()),
+        Some("view" | "import") => Some(before[1..].to_vec()),
         Some("get" | "timeline") => Some(
             before[1..]
                 .iter()
@@ -181,6 +193,7 @@ mod tests {
             [
                 "view",
                 "get",
+                "import",
                 "search",
                 "timeline",
                 "delete",
@@ -214,7 +227,7 @@ mod tests {
 
     #[test]
     fn after_a_command_the_paths_are_offered() {
-        for command in ["view", "get", "timeline"] {
+        for command in ["view", "get", "timeline", "import"] {
             assert_eq!(offers(&[command], ""), ["workout", "biology"]);
             assert_eq!(offers(&[command, "workout"], "mon"), ["monday"]);
         }
@@ -245,6 +258,13 @@ mod tests {
         assert_eq!(offers(&["edit"], ""), offers(&["move"], ""));
         assert_eq!(offers(&["edit", "workout"], "mon"), ["monday"]);
         assert!(offers(&["edit", "nowhere"], "").is_empty());
+    }
+
+    #[test]
+    fn only_an_import_with_a_path_takes_a_file() {
+        assert!(takes_file(&owned(&["import", "bank"])));
+        assert!(!takes_file(&owned(&["import"])));
+        assert!(!takes_file(&owned(&["view", "bank"])));
     }
 
     fn line(words: &[&str]) -> impl Iterator<Item = OsString> {

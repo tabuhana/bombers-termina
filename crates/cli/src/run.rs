@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::path::Path;
 use std::time::SystemTime;
 
 use anyhow::Result;
@@ -6,6 +7,7 @@ use jiff::tz::TimeZone;
 use termina_core::{Things, counted};
 
 use crate::args::{As, Command, Shell};
+use crate::import::import;
 use crate::{data, date, show};
 
 const DAYS: usize = 7;
@@ -31,6 +33,11 @@ pub fn run(command: Command, things: &mut Things, env: &Env, out: &mut impl Writ
         }
         Command::View { path } => show::trees(out, env.width, &things.view(&path)?, year)?,
         Command::Get { path, all, form } => get(things, env, out, &path, all, form.typed())?,
+        Command::Import { mut path } => {
+            let file = path.pop().unwrap_or_default();
+            let imported = import(things, &path, Path::new(&file), env.now)?;
+            show::imported(out, &path, &imported)?;
+        }
         Command::Search { words } => {
             let query = date::sought(&words, today);
             show::found(out, env.width, &things.search(&query)?, year)?;

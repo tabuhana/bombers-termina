@@ -102,6 +102,17 @@ pub enum Error {
     NoDetail(String),
     #[error("a drawing can't be changed here")]
     Drawing,
+    #[error(
+        "row {row} has {cells} {}, not {columns}",
+        if *.cells == 1 { "cell" } else { "cells" }
+    )]
+    Row {
+        row: usize,
+        cells: usize,
+        columns: usize,
+    },
+    #[error("row {0} has a \" that never ends")]
+    Quote(usize),
     #[error("an error ended this change early; nothing was saved")]
     Dropped,
     #[error("Nothing to undo")]

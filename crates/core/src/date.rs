@@ -11,8 +11,9 @@ fn date_word(word: &str) -> Option<&str> {
     (key(name) == "date").then_some(value)
 }
 
-// jiff takes more forms than this one, so the shape is checked too.
-pub(crate) fn read_date(text: &str) -> Result<Date> {
+/// A date written like `2026-12-12`, the one form there is.
+// jiff takes more forms, so the shape is checked too.
+pub fn read_date(text: &str) -> Result<Date> {
     if text.trim().is_empty() {
         return Err(Error::EmptyDate);
     }
